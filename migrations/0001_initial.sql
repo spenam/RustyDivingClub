@@ -12,6 +12,7 @@ CREATE TABLE members (
     full_name    TEXT NOT NULL,
     active       BOOLEAN NOT NULL DEFAULT TRUE,
     diving_level TEXT,
+    material     BOOLEAN NOT NULL DEFAULT FALSE,
     tiv_qualified BOOLEAN NOT NULL DEFAULT FALSE,
     created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT members_diving_level_check
@@ -69,6 +70,49 @@ $$ LANGUAGE plpgsql;
 
 CREATE TRIGGER equipment_set_updated_at
     BEFORE UPDATE ON equipment
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+-- A TIV inspection is a dated event for any equipment item. Category-specific
+-- measurements are nullable because each equipment family uses different fields.
+CREATE TABLE equipment_tiv_inspections (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    equipment_id UUID NOT NULL REFERENCES equipment(id) ON DELETE CASCADE,
+    inspection_date DATE NOT NULL,
+    comments TEXT,
+    status_after_tiv TEXT NOT NULL
+        CHECK (status_after_tiv IN ('OK', 'NOK', 'À réviser')),
+    val_mp_bar DOUBLE PRECISION,
+    gauge_pressure_indication DOUBLE PRECISION,
+    second_stage_hose_first_stage TEXT,
+    second_stage_hose_second_stage TEXT,
+    ds_hose_first_stage TEXT,
+    ds_hose_ds TEXT,
+    octopus_hose_first_stage TEXT,
+    octopus_hose_octopus TEXT,
+    gauge_hose_first_stage TEXT,
+    gauge_hose_gauge TEXT,
+    ffessm_database_ok BOOLEAN,
+    tiv_technician TEXT,
+    post_tiv_status TEXT
+        CHECK (post_tiv_status IS NULL OR post_tiv_status IN ('OK', 'À requalifier')),
+    external_repairs TEXT,
+    internal_repairs TEXT,
+    octo_hook BOOLEAN,
+    functional_dumps BOOLEAN,
+    fen_stop_functional BOOLEAN,
+    marking_ok BOOLEAN,
+    general_condition TEXT
+        CHECK (general_condition IS NULL OR general_condition IN ('Usée', 'Moyenne', 'Bonne', 'Neuve')),
+    holds_pressure_30min BOOLEAN,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX equipment_tiv_inspections_latest_idx
+    ON equipment_tiv_inspections(equipment_id, inspection_date DESC, created_at DESC, id DESC);
+
+CREATE TRIGGER equipment_tiv_inspections_set_updated_at
+    BEFORE UPDATE ON equipment_tiv_inspections
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
 -- ---------------------------------------------------------------------------
@@ -160,14 +204,7 @@ CROSS JOIN (VALUES
  ('Bouteille','manufacture_date','Date de fabrication','date','[]',false,20),
  ('Bouteille','reformed','Réformée','boolean','[]',false,21),
  ('Bouteille','stolen','Volée','boolean','[]',false,22),
- ('Bouteille','ffessm_database_ok','Présente dans la base FFESSM','boolean','[]',false,23),
- ('Bouteille','tiv_technician','Nom du technicien TIV','text','[]',false,24),
- ('Bouteille','post_tiv_status','État après TIV','select','["OK","À requalifier"]',false,25),
- ('Bouteille','external_repairs','Réparations extérieures','textarea','[]',false,26),
- ('Bouteille','internal_repairs','Réparations intérieures','textarea','[]',false,27),
- ('Bouteille','tiv_date','Date TIV','date','[]',false,28),
  ('Bouteille','avis_220921','Avis 22/09/21','text','[]',false,29),
- ('Bouteille','val_mp_bar','Val. MP (bar)','number','[]',false,30),
  ('Bouteille','pool_test','Test piscine','boolean','[]',false,31),
  ('Bouteille','pool_test_date','Date test piscine','date','[]',false,32),
  ('Détendeur','club_number','Numéro club','text','[]',false,1),
@@ -185,12 +222,6 @@ CROSS JOIN (VALUES
  ('Stab','club_number','Numéro club','text','[]',false,1),
  ('Stab','manufacturer','Fabricant','text','[]',false,2),
  ('Stab','review_date','Date de révision','date','[]',false,3),
- ('Stab','octo_hook','Crochet octopus présent','boolean','[]',false,4),
- ('Stab','functional_dumps','Purges fonctionnelles','boolean','[]',false,5),
- ('Stab','fen_stop_functional','FEN STOP fonctionnel','boolean','[]',false,6),
- ('Stab','marking_ok','Marquage OK','boolean','[]',false,7),
- ('Stab','general_condition','État général','select','["Usée","Moyenne","Bonne","Neuve"]',false,8),
- ('Stab','holds_pressure_30min','Tient la pression 30 min','boolean','[]',false,9),
  ('Stab','open_water_safe','Sécurisée pour plongée eau libre','boolean','[]',false,10),
  ('Stab','comments','Commentaires','textarea','[]',false,11)
 ) AS v(category_name,key,label,kind,options,required,pos)
