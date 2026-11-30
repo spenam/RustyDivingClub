@@ -150,7 +150,7 @@ CREATE TABLE loans (
     member_id      UUID NOT NULL REFERENCES members(id),
     loan_group_id  UUID NOT NULL DEFAULT gen_random_uuid(),
     checked_out_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    due_at         TIMESTAMPTZ,
+    due_at         DATE,
     returned_at    TIMESTAMPTZ,
     notes          TEXT
 );
