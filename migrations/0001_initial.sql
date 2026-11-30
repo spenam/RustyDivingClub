@@ -204,7 +204,6 @@ CROSS JOIN (VALUES
  ('Bouteille','manufacture_date','Date de fabrication','date','[]',false,20),
  ('Bouteille','reformed','Réformée','boolean','[]',false,21),
  ('Bouteille','stolen','Volée','boolean','[]',false,22),
- ('Bouteille','avis_220921','Avis 22/09/21','text','[]',false,29),
  ('Bouteille','pool_test','Test piscine','boolean','[]',false,31),
  ('Bouteille','pool_test_date','Date test piscine','date','[]',false,32),
  ('Détendeur','club_number','Numéro club','text','[]',false,1),
