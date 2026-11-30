@@ -350,7 +350,7 @@ pub async fn update_equipment(
     .bind(i.size.as_deref().map(str::trim).filter(|v| !v.is_empty()))
     .bind(i.description.as_deref())        // <-- was i.description
     .bind(i.serial_number.as_deref())      // <-- was i.serial_number
-    .bind(&attributes).bind(i.responsible_member_id.bind(i.characteristic_date)
+    .bind(&attributes).bind(i.responsible_member_id).bind(i.characteristic_date)
     .bind(comment.trim())
     .execute(&mut *tx)
     .await?;
