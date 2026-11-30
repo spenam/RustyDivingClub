@@ -389,7 +389,7 @@ tbody tr:hover td{background:#f2f8f6}
   .tablewrap tbody td:before{color:#668087}
 }
 
-</style></head><body><main class="shell"><header class="top"><div><div class="eyebrow">DIVE CLUB <span aria-hidden="true">/</span> EQUIPMENT &amp; OPERATIONS</div><h1>Diving Club Manager</h1><div class="muted">Equipment register, member records and loan tracking.</div></div><a href="/api/export.xlsx" class="export-btn">↓ Export Excel backup </a><span class="badge good">Local workspace</span></header>
+</style></head><body><main class="shell"><header class="top"><div><div class="eyebrow">DIVE CLUB <span aria-hidden="true">/</span> EQUIPMENT &amp; OPERATIONS</div><h1>Diving Club Manager</h1><div class="muted">Equipment register, member records and loan tracking.</div></div><a href="/rusty-diving-club/api/export.xlsx" class="export-btn">↓ Export Excel backup </a><span class="badge good">Local workspace</span></header>
 <section class="stats"><div class="stat"><small>Active members</small><strong>__MEMBERS__</strong></div><div class="stat"><small>In stock</small><strong>__READY__</strong></div><div class="stat"><small>Open item loans</small><strong>__LOANS__</strong></div><div class="stat"><small>Needs repair</small><strong>__REPAIR__</strong></div><div class="stat"><small>Total equipment</small><strong>__EQ__</strong></div></section>
 <section class="panel"><div class="head"><div><h2>Equipment by category</h2><span class="muted small">Needs repair is a condition and may overlap with items in revision.</span></div></div><div class="tablewrap"><table><thead><tr><th>Category</th><th>Total</th><th>In stock</th><th>On loan / in revision</th><th>Needs repair</th><th>Awaiting review</th></tr></thead><tbody>__CATEGORY_STATS__</tbody></table></div></section>
 <nav class="tabs"><button class="tab active" data-view="equipment">Equipment</button><button class="tab" data-view="loans">Loans & returns</button><button class="tab" data-view="members">Members</button></nav>
@@ -402,6 +402,7 @@ tbody tr:hover td{background:#f2f8f6}
 const levels=['N1','PN1','N2','PN2','N3','PN3','N4','PN4','E1','E2','E3','E4'];
 const apneaLevels=['Débutant','Apnéiste (Indoor Freediver 1*)','Apnéiste en eau libre (Outdoor Freediver 1*)','Apnéiste confirmé (Indoor Freediver 2*)','MEF1','MEF2','IE2'];
 let eq=[],mem=[],loans=[],cats=[],catFields={},selectedCheckoutItems=new Set();
+const APP_BASE='/rusty-diving-club';
 const $=x=>document.getElementById(x);
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const dt=x=>x?new Date(x).toLocaleString():'—';
@@ -410,7 +411,8 @@ const localDateKey=()=>{const d=new Date();return `${d.getFullYear()}-${String(d
 async function api(url,o={}){
   const headers={...(o.headers||{})};
   if(!(o.body instanceof FormData))headers['Content-Type']=headers['Content-Type']||'application/json';
-  const r=await fetch(url,{...o,headers});
+  const path=url.startsWith('/')?`${APP_BASE}${url}`:`${APP_BASE}/${url}`;
+  const r=await fetch(path,{...o,headers});
   const text=await r.text();
   let data=null;
   if(text){
