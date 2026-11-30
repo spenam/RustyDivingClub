@@ -35,7 +35,6 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/equipment/:id", get(routes::get_equipment).put(routes::update_equipment), )
         .route("/api/equipment/:id/history", get(routes::equipment_history))
         .route("/api/equipment/:id/tiv", get(routes::equipment_tiv_inspections).post(routes::create_tiv_inspection))
-        .route("/api/equipment/:id/tiv/:tiv_id/status", axum::routing::patch(routes::update_tiv_inspection_status))
         .route("/api/equipment/:id/condition", axum::routing::patch(routes::change_condition))
         .route("/api/equipment/:id/status", axum::routing::patch(routes::change_equipment_status))
         .route("/api/categories", get(routes::list_categories).post(routes::create_category))
