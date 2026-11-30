@@ -41,8 +41,10 @@ Diving Club Manager brings these activities together in a single application, he
   - Ready, needs repair, in revision
   - Reformed, stolen, sold, recovered (not borrowable)
 - Configure per-category characteristics for cylinders, regulators and BCDs/stabs.
-- Record cylinder TIV details, test dates, repairs and FFESSM database status.
+- Record dated TIV inspections and their post-inspection status.
 - Assign maintenance-responsible members and flag TIV-qualified members.
+- Mark members as part of the material team.
+- Inspect full item details and review its TIV and equipment event history.
 - Filter inventory by category and size and sort it in either direction.
 
 ### 📦 Equipment loans
@@ -97,7 +99,7 @@ Deployment safeguards:
 
 ### Database initialization
 
-The consolidated initial migration is designed for a **brand-new PostgreSQL database**. This feature update adds equipment characteristics, category field definitions, TIV qualification, and additional equipment statuses to that initial schema. Since this project is being initialized from scratch, create an empty database before the first start; do not apply this initial migration over an existing schema.
+The database schema is defined in `migrations/0001_initial.sql` and is intended for a **brand-new PostgreSQL database**. Recreate the database from scratch when testing schema changes; this project does not yet maintain upgrade migrations for an existing database.
 
 ## 🚀 Getting started
 
@@ -222,13 +224,13 @@ Made with ❤️ and Rust, for the people who make diving clubs work.
 
 **Less paperwork. Better equipment tracking. More time underwater.**
 
-## Equipment characteristics and TIV follow-up
+## Equipment characteristics and TIV history
 
 The initial migration creates the three standard equipment families (`Bouteille`, `Détendeur`, `Stab`) and their editable characteristic templates. Category characteristics are stored as JSON on each equipment item; field definitions are stored in `category_attribute_definitions` and can be read or replaced through:
 
 - `GET /api/categories/:id/attributes`
 - `PUT /api/categories/:id/attributes` (send an array of `{ field_key, label, field_type, options, required, position }`)
 
-Supported field types are `text`, `number`, `date`, `boolean`, `select`, and `textarea`. The dashboard includes an editor for these definitions. Equipment status now includes `in_revision`, `reformed`, `stolen`, `sold`, and `recovered`; only `available` equipment in `ready` condition can be checked out. Returning an item records the characteristic date. Members can be marked as TIV-qualified and assigned as equipment maintenance contacts.
+Supported characteristic types are `text`, `number`, `date`, `boolean`, `select`, and `textarea`. Dated TIV inspections can be recorded for any equipment item and are stored as history, with date, comments, and a shared status (`OK`, `NOK`, or `À réviser`). Regulator inspections include pressure and hose/DS checks; bottle inspections include FFESSM and repair details; Stab inspections include the relevant function and condition checks. Inspection status can be changed later; equipment with a latest TIV status other than `OK` cannot be made available or checked out. Equipment without a TIV record retains the existing availability behavior. The item inspection view shows its characteristics, TIV moments, and event history. Member records include separate Material team and Qualified TIV technician flags.
 
-This project uses a consolidated initial migration intended for a brand-new database. For this feature branch, create a fresh database before starting the application so the updated initial schema and default category templates are applied.
+The Excel backup includes material-team membership and the complete TIV inspection history.
