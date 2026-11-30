@@ -101,14 +101,26 @@ pub struct NewTivInspection {
     pub comments: Option<String>,
     pub status_after_tiv: String,
 }
-#[derive(Debug,Deserialize)]
-pub struct TivStatusRequest {
-    pub status_after_tiv: String,
-}
 #[derive(Debug,Deserialize)] pub struct CheckoutRequest { pub equipment_id:Option<Uuid>,pub equipment_ids:Option<Vec<Uuid>>,pub member_id:Uuid,pub due_at:Option<DateTime<Utc>>,pub notes:Option<String>,pub comment:Option<String> }
 #[derive(Debug,Deserialize,Default)] pub struct ReturnRequest { pub comment:Option<String>,pub condition_status:Option<String> }
 #[derive(Debug,Deserialize)] pub struct ConditionRequest { pub condition_status:String,pub comment:String }
 fn check_comment(c:&str)->Result<(),AppError>{if c.trim().is_empty(){return Err(AppError::BadRequest("A non-empty comment is required".into()))}if c.len()>2000{return Err(AppError::BadRequest("Comment must be at most 2000 characters".into()))}Ok(())}
+
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+enum EquipmentClass { Regulator, Stab, Cylinder, Other }
+
+fn equipment_class(category_name:Option<&str>)->EquipmentClass {
+    let name=category_name.unwrap_or_default().to_lowercase();
+    if name.contains("détendeur")||name.contains("detendeur")||name.contains("regulator") {
+        EquipmentClass::Regulator
+    } else if name.contains("stab")||name.contains("buoyancy") {
+        EquipmentClass::Stab
+    } else if name.contains("bouteille")||name.contains("cylinder") {
+        EquipmentClass::Cylinder
+    } else {
+        EquipmentClass::Other
+    }
+}
 
 pub async fn health()->Json<serde_json::Value>{Json(serde_json::json!({"status":"ok"}))}
 pub async fn dashboard(State(s):State<AppState>)->Result<Html<String>,AppError>{
@@ -117,24 +129,33 @@ pub async fn dashboard(State(s):State<AppState>)->Result<Html<String>,AppError>{
  let ready:i64=sqlx::query_scalar("SELECT count(*) FROM equipment WHERE status='available' AND condition_status='ready'").fetch_one(&s.db).await?;
  let repair:i64=sqlx::query_scalar("SELECT count(*) FROM equipment WHERE condition_status='needs_repair'").fetch_one(&s.db).await?;
  let loans:i64=sqlx::query_scalar("SELECT count(*) FROM loans WHERE returned_at IS NULL").fetch_one(&s.db).await?;
+ let class_rows=sqlx::query_as::<_,(Option<String>,i64)>("SELECT c.name,count(e.id) FROM equipment e LEFT JOIN equipment_categories c ON c.id=e.category_id GROUP BY c.name").fetch_all(&s.db).await?;
+ let (mut regulators,mut stabs,mut cylinders,mut other_equipment)=(0i64,0i64,0i64,0i64);
+ for (name,count) in class_rows {
+  match equipment_class(name.as_deref()) {
+   EquipmentClass::Regulator=>regulators+=count,
+   EquipmentClass::Stab=>stabs+=count,
+   EquipmentClass::Cylinder=>cylinders+=count,
+   EquipmentClass::Other=>other_equipment+=count,
+  }
+ }
  let levels=LEVELS.iter().map(|x|format!("<option>{x}</option>")).collect::<String>();
  let html=r###"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Diving Club Manager</title><style>
-:root{--bg:#071923;--p:#102936;--line:#254655;--txt:#edf7fa;--muted:#91abb7;--mint:#64e0c0;--warn:#ffc66d;--red:#ff8989}*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 85% -10%,#174052 0,transparent 38%),var(--bg);color:var(--txt);font:14px/1.5 system-ui,sans-serif}.shell{max-width:1400px;margin:auto;padding:28px 22px 55px}.top,.head,.tools,.actions{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.top{margin-bottom:24px}.eyebrow{color:var(--mint);font-size:11px;letter-spacing:.15em;font-weight:800}h1{margin:3px 0;font-size:32px}h2{font-size:18px;margin:0}.muted{color:var(--muted)}.stats{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:18px}.stat,.panel{background:linear-gradient(145deg,#153443,#0d232f);border:1px solid var(--line);border-radius:15px;padding:17px;box-shadow:0 10px 30px #0002}.stat strong{display:block;font-size:29px}.stat small{color:var(--muted)}.tabs{display:flex;gap:8px;margin-bottom:15px;flex-wrap:wrap}.tab,button{border:0;border-radius:9px;padding:10px 14px;background:var(--mint);color:#06232b;font-weight:800;cursor:pointer}.tab{background:#102936;color:#c5d8df;border:1px solid var(--line)}.tab.active{background:var(--mint);color:#06232b}.view{display:none}.view.active{display:block}.layout{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(280px,.8fr);gap:15px;align-items:start}.panel{margin-bottom:15px}.head{margin-bottom:14px}input,select,textarea{width:100%;min-width:0;background:#091f2a;color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:10px;font:inherit}label{display:grid;gap:5px;color:#c4d7de;font-size:12px;flex:1;min-width:125px}[hidden]{display:none!important}.form{display:grid;gap:10px}.formrow{display:flex;gap:8px;align-items:end;flex-wrap:wrap}.tablewrap{overflow:auto}table{width:100%;border-collapse:collapse;white-space:nowrap}th{text-align:left;color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.1em;padding:10px;border-bottom:1px solid var(--line)}td{padding:11px 9px;border-bottom:1px solid #24425088}.badge{display:inline-block;border-radius:7px;padding:3px 7px;font-size:11px;font-weight:800;background:#1b3b49}.good{background:#16483e;color:#8ef0d3}.bad{background:#55343a;color:#ffb0b0}.warn{background:#55472e;color:#ffdc9c}.secondary{background:#1b3b49;color:#d8e8ed;border:1px solid var(--line)}.notice{color:var(--mint);font-size:12px;min-height:18px}.empty{text-align:center;color:var(--muted);padding:25px}.checks{display:grid;grid-template-columns:repeat(2,1fr);gap:7px;max-height:200px;overflow:auto}.check{display:flex;gap:7px;align-items:center;background:#091f2a;padding:8px;border-radius:8px}.check input{width:auto}.modal{display:none;position:fixed;inset:0;background:#000b;place-items:center;padding:16px}.modal.open{display:grid}.modalbox{background:#102936;border:1px solid var(--line);border-radius:15px;padding:20px;width:min(900px,100%);max-height:90vh;overflow:auto}.event{border-left:2px solid #4b9d8d;padding:0 0 13px 12px;margin-left:6px}.event strong{display:block}.small{font-size:11px}@media(max-width:900px){.layout{grid-template-columns:1fr}.stats{grid-template-columns:repeat(3,1fr)}}@media(max-width:600px){.shell{padding:18px 12px}.stats{grid-template-columns:repeat(2,1fr)}}
-.overview-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}.quick-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:14px}.quick-actions button{min-height:54px;text-align:left}.quick-actions .secondary{background:#1b3b49;color:var(--txt);border:1px solid var(--line)}@media(max-width:600px){.overview-grid,.quick-actions{grid-template-columns:1fr}}
+:root{--bg:#071923;--p:#102936;--line:#254655;--txt:#edf7fa;--muted:#91abb7;--mint:#64e0c0;--warn:#ffc66d;--red:#ff8989}*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 85% -10%,#174052 0,transparent 38%),var(--bg);color:var(--txt);font:14px/1.5 system-ui,sans-serif}.shell{max-width:1400px;margin:auto;padding:28px 22px 55px}.top,.head,.tools,.actions{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.top{margin-bottom:24px}.eyebrow{color:var(--mint);font-size:11px;letter-spacing:.15em;font-weight:800}h1{margin:3px 0;font-size:32px}h2{font-size:18px;margin:0}.muted{color:var(--muted)}.stats{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:18px}.class-stats{grid-template-columns:repeat(4,1fr);margin-top:-6px}.class-stats .stat strong{font-size:24px}.stat,.panel{background:linear-gradient(145deg,#153443,#0d232f);border:1px solid var(--line);border-radius:15px;padding:17px;box-shadow:0 10px 30px #0002}.stat strong{display:block;font-size:29px}.stat small{color:var(--muted)}.tabs{display:flex;gap:8px;margin-bottom:15px;flex-wrap:wrap}.tab,button{border:0;border-radius:9px;padding:10px 14px;background:var(--mint);color:#06232b;font-weight:800;cursor:pointer}.tab{background:#102936;color:#c5d8df;border:1px solid var(--line)}.tab.active{background:var(--mint);color:#06232b}.view{display:none}.view.active{display:block}.layout{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(280px,.8fr);gap:15px;align-items:start}.panel{margin-bottom:15px}.head{margin-bottom:14px}input,select,textarea{width:100%;min-width:0;background:#091f2a;color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:10px;font:inherit}label{display:grid;gap:5px;color:#c4d7de;font-size:12px;flex:1;min-width:125px}[hidden]{display:none!important}.form{display:grid;gap:10px}.formrow{display:flex;gap:8px;align-items:end;flex-wrap:wrap}.tablewrap{overflow:auto}table{width:100%;border-collapse:collapse;white-space:nowrap}th{text-align:left;color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.1em;padding:10px;border-bottom:1px solid var(--line)}td{padding:11px 9px;border-bottom:1px solid #24425088}.badge{display:inline-block;border-radius:7px;padding:3px 7px;font-size:11px;font-weight:800;background:#1b3b49}.good{background:#16483e;color:#8ef0d3}.bad{background:#55343a;color:#ffb0b0}.warn{background:#55472e;color:#ffdc9c}.secondary{background:#1b3b49;color:#d8e8ed;border:1px solid var(--line)}.notice{color:var(--mint);font-size:12px;min-height:18px}.empty{text-align:center;color:var(--muted);padding:25px}.checks{display:grid;grid-template-columns:repeat(2,1fr);gap:7px;max-height:200px;overflow:auto}.check{display:flex;gap:7px;align-items:center;background:#091f2a;padding:8px;border-radius:8px}.check input{width:auto}.modal{display:none;position:fixed;inset:0;background:#000b;place-items:center;padding:16px}.modal.open{display:grid}.modalbox{background:#102936;border:1px solid var(--line);border-radius:15px;padding:20px;width:min(900px,100%);max-height:90vh;overflow:auto}.event{border-left:2px solid #4b9d8d;padding:0 0 13px 12px;margin-left:6px}.event strong{display:block}.small{font-size:11px}@media(max-width:900px){.layout{grid-template-columns:1fr}.stats{grid-template-columns:repeat(3,1fr)}.class-stats{grid-template-columns:repeat(2,1fr)}}@media(max-width:600px){.shell{padding:18px 12px}.stats{grid-template-columns:repeat(2,1fr)}}
 .export-btn{display:inline-flex;align-items:center;justify-content:center;padding:11px 18px;border-radius:9px;background:var(--mint);color:#06232b;font-weight:800;text-decoration:none;border:1px solid var(--mint)}
 .export-btn:hover{background:#a0f5df;transform:translateY(-1px)}
 </style></head><body><main class="shell"><header class="top"><div><div class="eyebrow">DIVING CLUB / OPERATIONS</div><h1>Diving Club Manager</h1><div class="muted">Equipment, members and lending in one place.</div></div><a href="/api/export.xlsx" class="export-btn">↓ Export Excel backup </a><span class="badge good">Local workspace</span></header>
 <section class="stats"><div class="stat"><small>Active members</small><strong>__MEMBERS__</strong></div><div class="stat"><small>In stock for borrowing</small><strong>__READY__</strong></div><div class="stat"><small>Open item loans</small><strong>__LOANS__</strong></div><div class="stat"><small>Needs repair</small><strong>__REPAIR__</strong></div><div class="stat"><small>Total equipment</small><strong>__EQ__</strong></div></section>
-<nav class="tabs"><button class="tab active" data-view="overview">Overview</button><button class="tab" data-view="equipment">Equipment</button><button class="tab" data-view="loans">Loans & returns</button><button class="tab" data-view="members">Members</button></nav>
-<section class="view active" id="overview"><div class="overview-grid"><article class="panel"><h2>What would you like to do?</h2><p class="muted">Choose a task to go straight to the right place.</p><div class="quick-actions"><button data-go-view="equipment" data-focus="eqsearch">Find or inspect equipment</button><button class="secondary" data-go-view="equipment" data-focus="eqname">Register equipment</button><button class="secondary" data-go-view="equipment" data-focus="eqsearch" data-hint="Search for the item, then choose Inspect / TIV to record or review its TIV history.">Record a TIV inspection</button><button data-go-view="loans" data-focus="membersearch">Check out or return items</button><button class="secondary" data-go-view="members" data-focus="mname">Add a member</button><button class="secondary" data-go-view="members" data-focus="msearch">View member directory</button></div></article><article class="panel"><h2>How the workspace is organized</h2><p><b>Equipment</b><br><span class="muted">Find items, inspect their details, manage condition, and record TIV history.</span></p><p><b>Loans & returns</b><br><span class="muted">Issue available items and track or return active loans.</span></p><p><b>Members</b><br><span class="muted">Manage diving levels, Material team membership, and TIV qualifications.</span></p><p class="muted small">Equipment is available to borrow only when its condition and latest TIV status allow it.</p></article></div></section>
-<section class="view" id="equipment"><div class="layout"><article class="panel"><div class="head"><div><h2>Equipment inventory</h2><span class="muted small" id="equipmenthint">Search for an item to inspect it or record a TIV.</span></div><div class="tools"><input id="eqsearch" placeholder="Search…" style="width:160px"><select id="eqfilter" style="width:150px"><option value="">All statuses</option><option value="available">In stock for borrowing</option><option value="checked_out">Borrowed</option><option value="in_revision">In revision</option><option value="needs_repair">Needs repair</option></select><select id="eqcategory" style="width:145px"><option value="">All categories</option></select><select id="eqsize" style="width:110px"><option value="">All sizes</option></select><select id="eqsort" style="width:125px"><option value="asc">Name A–Z</option><option value="desc">Name Z–A</option></select></div></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Category</th><th>Borrowing</th><th>Condition</th><th>Latest TIV</th><th>Borrower</th><th></th></tr></thead><tbody id="eqrows"></tbody></table></div></article>
+<section class="stats class-stats"><div class="stat"><small>Détendeurs</small><strong>__REGULATORS__</strong></div><div class="stat"><small>Stabs</small><strong>__STABS__</strong></div><div class="stat"><small>Bouteilles</small><strong>__CYLINDERS__</strong></div><div class="stat"><small>Others</small><strong>__OTHER_EQ__</strong></div></section>
+<nav class="tabs"><button class="tab active" data-view="equipment">Equipment</button><button class="tab" data-view="loans">Loans & returns</button><button class="tab" data-view="members">Members</button></nav>
+<section class="view active" id="equipment"><div class="layout"><article class="panel"><div class="head"><div><h2>Equipment inventory</h2><span class="muted small">Search to inspect an item or record a TIV.</span></div><div class="tools"><input id="eqsearch" placeholder="Search…" style="width:160px"><select id="eqfilter" style="width:150px"><option value="">All statuses</option><option value="available">In stock for borrowing</option><option value="checked_out">Borrowed</option><option value="in_revision">In revision</option><option value="needs_repair">Needs repair</option></select><select id="eqcategory" style="width:145px"><option value="">All categories</option></select><select id="eqsize" style="width:110px"><option value="">All sizes</option></select><select id="eqsort" style="width:125px"><option value="asc">Name A–Z</option><option value="desc">Name Z–A</option></select></div></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Category</th><th>Borrowing</th><th>Condition</th><th>Latest TIV</th><th>Borrower</th><th></th></tr></thead><tbody id="eqrows"></tbody></table></div></article>
 <aside class="panel"><h2>Register equipment</h2><form id="eqform" class="form" style="margin-top:12px"><label>Name<input name="name" id="eqname" required></label><label>Category<select name="category_id" id="catselect"><option value="">No category</option></select></label><label>Brand<input name="brand" placeholder="e.g. Aqualung, Scubapro"></label><label id="regulatorfield" hidden>Regulator connection<select name="regulator_connection"><option value="">Not specified</option><option value="DIN">DIN</option><option value="ETRIER">Étrier</option></select></label><label id="sizefield" hidden>Size<input name="size" placeholder="e.g. XS, M, L, XL"></label><div id="dynamicfields" class="form"></div><label>Maintenance responsible member<select name="responsible_member_id" id="responsiblemember"><option value="">Not assigned</option></select></label><label>Characteristic date<input name="characteristic_date" type="date"></label><label>Serial number<input name="serial_number"></label><label>Description<textarea name="description" rows="2"></textarea></label><label>Comment<input name="comment" required value="New item registered"></label><button>Add equipment</button><div class="notice" id="eqnotice"></div></form><hr style="border:0;border-top:1px solid var(--line);margin:17px 0"><h2 style="font-size:15px">Add category</h2><form id="catform" class="formrow" style="margin-top:9px"><label>Name<input name="name" required placeholder="e.g. Regulators"></label><button>Add</button></form><div class="formrow"><label>Configure category fields<select id="fieldcat"><option value="">Choose category…</option></select></label><button type="button" class="secondary" id="fieldconfig">Edit fields</button></div><div class="notice" id="catnotice"></div></aside></div></section>
-<section class="view" id="loans"><div class="layout"><article class="panel"><div class="head"><h2>Loan register</h2><select id="loanfilter" style="width:150px"><option value="open">Open loans</option><option value="all">All loans</option><option value="overdue">Overdue</option></select></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Member</th><th>Checked out</th><th>Due</th><th>Returned</th><th></th></tr></thead><tbody id="loanrows"></tbody></table></div></article><aside class="panel"><h2>Check out items</h2><form id="checkoutform" class="form" style="margin-top:12px"><label>Member<input id="membersearch" list="memberoptions" autocomplete="off" placeholder="Start typing a member name…" required><datalist id="memberoptions"></datalist><input type="hidden" name="member_id" id="memberselect"></label><label>Items (select multiple)<div id="checkitems" class="checks"></div></label><label>Due date (optional)<input name="due_at" type="datetime-local"></label><label>Comment<input name="comment" required value="Equipment issued"></label><button type="button" id="reviewcheckout">Review selected items</button><div id="checkoutreview" class="notice"></div><button id="confirmcheckout" hidden>Confirm checkout</button><div id="loannotice" class="notice"></div></form></aside></div></section>
+<section class="view" id="loans"><div class="layout"><article class="panel"><div class="head"><h2>Loan register</h2><select id="loanfilter" style="width:150px"><option value="open">Open loans</option><option value="all">All loans</option><option value="overdue">Overdue</option></select></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Member</th><th>Checked out</th><th>Due</th><th>Returned</th><th></th></tr></thead><tbody id="loanrows"></tbody></table></div></article><aside class="panel"><h2>Check out items</h2><form id="checkoutform" class="form" style="margin-top:12px"><label>Member<input id="membersearch" list="memberoptions" autocomplete="off" placeholder="Start typing a member name…" required><datalist id="memberoptions"></datalist><input type="hidden" name="member_id" id="memberselect"></label><label>Equipment category<select id="checkoutcategory"><option value="">All categories</option></select></label><label>Available items (select multiple)<div id="checkitems" class="checks"></div></label><label>Due date (optional)<input name="due_at" type="datetime-local"></label><label>Comment<input name="comment" required value="Equipment issued"></label><button type="button" id="reviewcheckout">Review selected items</button><div id="checkoutreview" class="notice"></div><button id="confirmcheckout" hidden>Confirm checkout</button><div id="loannotice" class="notice"></div></form></aside></div></section>
 <section class="view" id="members"><div class="layout"><article class="panel"><div class="head"><h2>Member directory</h2><input id="msearch" placeholder="Search members…" style="max-width:190px"></div><div class="tablewrap"><table><thead><tr><th>Member</th><th>Level</th><th>Material team</th><th>TIV qualification</th><th>Status</th><th></th></tr></thead><tbody id="mrows"></tbody></table></div></article><aside class="panel"><h2>Add member</h2><form id="mform" class="form" style="margin-top:12px"><label>Full name<input name="full_name" id="mname" required></label><p class="muted small">Only the member name and diving qualification are stored. Contact details are not collected.</p><label>Diving level<select name="diving_level" required><option value="">Choose…</option>__LEVELS__</select></label><label class="check"><input type="checkbox" name="material" style="width:auto"> Material team member</label><label class="check"><input type="checkbox" name="tiv_qualified" style="width:auto"> Qualified TIV technician</label><button>Add member</button><div class="notice" id="mnotice"></div></form></aside></div></section>
 </main><div class="modal" id="modal"><div class="modalbox"><div class="head"><h2 id="modtitle">Equipment history</h2><button class="secondary" id="close">Close</button></div><div id="modbody"></div></div></div>
 <script>
-const levels=['N1','PN1','N2','PN2','N3','PN3','N4','PN4','E1','E2','E3','E4'];let eq=[],mem=[],loans=[],cats=[],catFields={};const $=x=>document.getElementById(x);const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));const dt=x=>x?new Date(x).toLocaleString():'—';async function api(url,o={}){let r=await fetch(url,{...o,headers:{'Content-Type':'application/json',...(o.headers||{})}});if(!r.ok)throw Error(await r.text());return r.status===204?null:r.json()}function msg(id,t){$(id).textContent=t}async function getCategoryFields(id){if(!id)return [];if(!catFields[id])catFields[id]=await api('/api/categories/'+id+'/attributes');return catFields[id]}function renderAttributeFields(target,defs,values={}){$(target).innerHTML=defs.map(d=>{let v=values[d.field_key]??'';let input=d.field_type==='textarea'?`<textarea name="attr_${esc(d.field_key)}">${esc(v)}</textarea>`:d.field_type==='select'?`<select name="attr_${esc(d.field_key)}"><option value="">—</option>${(d.options||[]).map(o=>`<option ${String(v)===String(o)?'selected':''}>${esc(o)}</option>`).join('')}</select>`:d.field_type==='boolean'?`<input type="checkbox" name="attr_${esc(d.field_key)}" ${v===true?'checked':''} style="width:auto">`: `<input name="attr_${esc(d.field_key)}" type="${d.field_type==='number'?'number':d.field_type==='date'?'date':'text'}" value="${esc(v)}">`;return `<label>${esc(d.label)}${input}</label>`}).join('')}function readAttributes(form){let out={};form.querySelectorAll('[name^="attr_"]').forEach(el=>{let k=el.name.slice(5);out[k]=el.type==='checkbox'?el.checked:el.value||null});return out}
-function updateEquipmentFields(){let opt=$('catselect').selectedOptions[0],name=(opt?.textContent||'').toLowerCase();let isReg=/regulator|détendeur|detendeur/.test(name),isSized=/\b(bcds?|buoyancy|stabs?|gilets?|wetsuits?|wet suits?|drysuits?|dry suits?)\b/.test(name);$('regulatorfield').hidden=!isReg;$('sizefield').hidden=!isSized;if(!isReg)$('eqform').elements.regulator_connection.value='';if(!isSized)$('eqform').elements.size.value='';getCategoryFields($('catselect').value).then(d=>renderAttributeFields('dynamicfields',d)).catch(e=>msg('eqnotice',e.message))}function borrow(s){return s==='checked_out'?'<span class="badge warn">Borrowed</span>':s==='in_revision'?'<span class="badge bad">In revision</span>':['reformed','stolen','sold','recovered'].includes(s)?'<span class="badge bad">Not borrowable</span>':'<span class="badge good">In stock for borrowing</span>'}function cond(s){return s==='ready'?'<span class="badge good">Ready</span>':'<span class="badge bad">Needs repair</span>'}function tivBadge(s){return s?`<span class="badge ${s==='OK'?'good':'bad'}">${esc(s)}</span>`:'<span class="muted small">Not recorded</span>'}
+const levels=['N1','PN1','N2','PN2','N3','PN3','N4','PN4','E1','E2','E3','E4'];let eq=[],mem=[],loans=[],cats=[],catFields={},selectedCheckoutItems=new Set();const $=x=>document.getElementById(x);const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));const dt=x=>x?new Date(x).toLocaleString():'—';async function api(url,o={}){let r=await fetch(url,{...o,headers:{'Content-Type':'application/json',...(o.headers||{})}});if(!r.ok)throw Error(await r.text());return r.status===204?null:r.json()}function msg(id,t){$(id).textContent=t}async function getCategoryFields(id){if(!id)return [];if(!catFields[id])catFields[id]=await api('/api/categories/'+id+'/attributes');return catFields[id]}function renderAttributeFields(target,defs,values={}){$(target).innerHTML=defs.map(d=>{let v=values[d.field_key]??'';let input=d.field_type==='textarea'?`<textarea name="attr_${esc(d.field_key)}">${esc(v)}</textarea>`:d.field_type==='select'?`<select name="attr_${esc(d.field_key)}"><option value="">—</option>${(d.options||[]).map(o=>`<option ${String(v)===String(o)?'selected':''}>${esc(o)}</option>`).join('')}</select>`:d.field_type==='boolean'?`<input type="checkbox" name="attr_${esc(d.field_key)}" ${v===true?'checked':''} style="width:auto">`: `<input name="attr_${esc(d.field_key)}" type="${d.field_type==='number'?'number':d.field_type==='date'?'date':'text'}" value="${esc(v)}">`;return `<label>${esc(d.label)}${input}</label>`}).join('')}function readAttributes(form){let out={};form.querySelectorAll('[name^="attr_"]').forEach(el=>{let k=el.name.slice(5);out[k]=el.type==='checkbox'?el.checked:el.value||null});return out}
+function updateEquipmentFields(){let opt=$('catselect').selectedOptions[0],name=(opt?.textContent||'').toLowerCase();let isDetendeur=/détendeur|detendeur/.test(name),showConnection=/regulator/.test(name)&&!isDetendeur,isSized=/\b(bcds?|buoyancy|stabs?|gilets?|wetsuits?|wet suits?|drysuits?|dry suits?)\b/.test(name);$('regulatorfield').hidden=!showConnection;$('sizefield').hidden=!isSized;if(!showConnection)$('eqform').elements.regulator_connection.value='';if(!isSized)$('eqform').elements.size.value='';getCategoryFields($('catselect').value).then(d=>renderAttributeFields('dynamicfields',d)).catch(e=>msg('eqnotice',e.message))}function borrow(s){return s==='checked_out'?'<span class="badge warn">Borrowed</span>':s==='in_revision'?'<span class="badge bad">In revision</span>':['reformed','stolen','sold','recovered'].includes(s)?'<span class="badge bad">Not borrowable</span>':'<span class="badge good">In stock for borrowing</span>'}function cond(s){return s==='ready'?'<span class="badge good">Ready</span>':'<span class="badge bad">Needs repair</span>'}function tivBadge(s){return s?`<span class="badge ${s==='OK'?'good':'bad'}">${esc(s)}</span>`:'<span class="muted small">Not recorded</span>'}
 
 function renderEq(){
   let q=$('eqsearch').value.toLowerCase(),f=$('eqfilter').value;
@@ -145,7 +166,7 @@ function renderEq(){
     <tr>
       <td>
         <b>${esc(x.name)}</b>
-        <div class="muted small">${esc(x.brand||'Brand not specified')}${x.regulator_connection?' · '+esc(x.regulator_connection==='ETRIER'?'Étrier':x.regulator_connection):''}${x.size?' · Size '+esc(x.size):''}</div>
+        <div class="muted small">${esc(x.brand||'Brand not specified')}${x.regulator_connection&&!/détendeur|detendeur/i.test(x.category_name||'')?' · '+esc(x.regulator_connection==='ETRIER'?'Étrier':x.regulator_connection):''}${x.size?' · Size '+esc(x.size):''}</div>
         <div class="muted small">${esc(x.serial_number||'No serial')} · QR ${x.qr_uuid.slice(0,8)}</div>
       </td>
       <td>${esc(x.category_name||'—')}</td>
@@ -159,7 +180,11 @@ function renderEq(){
       </td>
     </tr>`).join('')||'<tr><td colspan="7" class="empty">No equipment found.</td></tr>';
   let available=eq.filter(x=>x.status==='available'&&x.condition_status==='ready'&&(!x.tiv_status||x.tiv_status==='OK'));
-  $('checkitems').innerHTML=available.map(x=>`<label class="check"><input type="checkbox" name="equipment_ids" value="${x.id}">${esc(x.name)} <span class="muted small">${esc(x.serial_number||'')}</span></label>`).join('')||'<span class="muted small">No ready equipment available.</span>';
+  const availableIds=new Set(available.map(x=>x.id));
+  selectedCheckoutItems=new Set([...selectedCheckoutItems].filter(id=>availableIds.has(id)));
+  const category=$('checkoutcategory').value;
+  const inCategory=available.filter(x=>!category||x.category_id===category);
+  $('checkitems').innerHTML=inCategory.map(x=>`<label class="check"><input type="checkbox" name="equipment_ids" value="${x.id}" ${selectedCheckoutItems.has(x.id)?'checked':''}>${esc(x.name)} <span class="muted small">${esc(x.serial_number||'')}</span></label>`).join('')||'<span class="muted small">No ready equipment in this category.</span>';
 }
 
 function renderMem(){
@@ -177,13 +202,12 @@ function renderMem(){
 
 function renderLoans(){let f=$('loanfilter').value,now=Date.now();let a=loans.filter(x=>f==='all'||(f==='open'&&!x.returned_at)||(f==='overdue'&&!x.returned_at&&x.due_at&&new Date(x.due_at).getTime()<now));$('loanrows').innerHTML=a.map(x=>`<tr><td>${esc(x.equipment_name)}<div class="muted small">Group ${x.loan_group_id.slice(0,8)}</div></td><td>${esc(x.member_name)}</td><td>${dt(x.checked_out_at)}</td><td>${dt(x.due_at)}${!x.returned_at&&x.due_at&&new Date(x.due_at)<new Date()?' <span class="badge bad">Overdue</span>':''}</td><td>${dt(x.returned_at)}</td><td>${x.returned_at?'':`<button onclick="returnItem('${x.id}')">Return</button>`}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">No loans found.</td></tr>'}
 
-async function refresh(){[eq,mem,loans,cats]=await Promise.all([api('/api/equipment'),api('/api/members'),api('/api/loans'),api('/api/categories')]);renderEq();renderMem();renderLoans();$('catselect').innerHTML='<option value="">No category</option>'+cats.map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join('');$('eqcategory').innerHTML='<option value="">All categories</option>'+cats.map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join('');let sizes=[...new Set(eq.map(x=>x.size).filter(Boolean))].sort();$('eqsize').innerHTML='<option value="">All sizes</option>'+sizes.map(x=>`<option>${esc(x)}</option>`).join('');$('fieldcat').innerHTML='<option value="">Choose category…</option>'+cats.map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join('');$('responsiblemember').innerHTML='<option value="">Not assigned</option>'+mem.filter(x=>x.active).map(x=>`<option value="${x.id}">${esc(x.full_name)}</option>`).join('');updateEquipmentFields();$('memberoptions').innerHTML=mem.filter(x=>x.active).map(x=>`<option value="${esc(x.full_name)}"></option>`).join('')}
+async function refresh(){[eq,mem,loans,cats]=await Promise.all([api('/api/equipment'),api('/api/members'),api('/api/loans'),api('/api/categories')]);$('catselect').innerHTML='<option value="">No category</option>'+cats.map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join('');$('eqcategory').innerHTML='<option value="">All categories</option>'+cats.map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join('');$('checkoutcategory').innerHTML='<option value="">All categories</option>'+cats.map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join('');let sizes=[...new Set(eq.map(x=>x.size).filter(Boolean))].sort();$('eqsize').innerHTML='<option value="">All sizes</option>'+sizes.map(x=>`<option>${esc(x)}</option>`).join('');$('fieldcat').innerHTML='<option value="">Choose category…</option>'+cats.map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join('');$('responsiblemember').innerHTML='<option value="">Not assigned</option>'+mem.filter(x=>x.active).map(x=>`<option value="${x.id}">${esc(x.full_name)}</option>`).join('');$('memberoptions').innerHTML=mem.filter(x=>x.active).map(x=>`<option value="${esc(x.full_name)}"></option>`).join('');renderEq();renderMem();renderLoans();updateEquipmentFields()}
 
-function showView(viewId,focusId){document.querySelectorAll('.tab,.view').forEach(x=>x.classList.remove('active'));document.querySelector(`.tab[data-view="${viewId}"]`).classList.add('active');$(viewId).classList.add('active');if(focusId)$(focusId).focus()}
-document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>showView(b.dataset.view));
-document.querySelectorAll('[data-go-view]').forEach(b=>b.onclick=()=>{if(b.dataset.hint)$('equipmenthint').textContent=b.dataset.hint;else $('equipmenthint').textContent='Search for an item to inspect it or record a TIV.';showView(b.dataset.goView,b.dataset.focus)});
+document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{document.querySelectorAll('.tab,.view').forEach(x=>x.classList.remove('active'));b.classList.add('active');$(b.dataset.view).classList.add('active')});
 $('eqsearch').oninput=renderEq;
 $('eqfilter').onchange=renderEq;$('eqcategory').onchange=renderEq;$('eqsize').onchange=renderEq;$('eqsort').onchange=renderEq;
+$('checkoutcategory').onchange=()=>{checkoutReviewed=false;$('confirmcheckout').hidden=true;renderEq()};
 $('catselect').onchange=updateEquipmentFields;$('membersearch').oninput=()=>{checkoutReviewed=false;$('confirmcheckout').hidden=true;let m=mem.find(x=>x.active&&x.full_name.toLocaleLowerCase()=== $('membersearch').value.toLocaleLowerCase());$('memberselect').value=m?m.id:''};$('membersearch').onchange=()=>{if(!$('memberselect').value)msg('loannotice','Choose a member from the suggestions.')};
 $('msearch').oninput=renderMem;
 $('loanfilter').onchange=renderLoans;
@@ -192,7 +216,43 @@ $('eqform').onsubmit=async e=>{e.preventDefault();let p=Object.fromEntries(new F
 $('catform').onsubmit=async e=>{e.preventDefault();try{await api('/api/categories',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});e.target.reset();msg('catnotice','Category added.');await refresh()}catch(x){msg('catnotice',x.message)}};
 $('mform').onsubmit=async e=>{e.preventDefault();let p=Object.fromEntries(new FormData(e.target));p.material=e.target.elements.material.checked;p.tiv_qualified=e.target.elements.tiv_qualified.checked;try{await api('/api/members',{method:'POST',body:JSON.stringify(p)});e.target.reset();msg('mnotice','Member added.');await refresh()}catch(x){msg('mnotice',x.message)}};
 $('mrows').onchange=async e=>{if(!e.target.matches('.lvl'))return;try{await api('/api/members/'+e.target.dataset.id,{method:'PATCH',body:JSON.stringify({diving_level:e.target.value})});let m=mem.find(x=>x.id===e.target.dataset.id);if(m)m.diving_level=e.target.value}catch(x){alert(x.message)}};
-let checkoutReviewed=false;$('checkitems').onchange=()=>{checkoutReviewed=false;$('confirmcheckout').hidden=true;$('checkoutreview').textContent=''};$('reviewcheckout').onclick=()=>{let selected=[...document.querySelectorAll('input[name=equipment_ids]:checked')].map(c=>eq.find(x=>x.id===c.value)?.name).filter(Boolean);if(!selected.length){msg('loannotice','Select at least one item.');return}if(!$('memberselect').value){msg('loannotice','Choose a member from the suggestions.');return}checkoutReviewed=true;$('checkoutreview').textContent='Ready to issue: '+selected.join(', ');$('confirmcheckout').hidden=false;$('reviewcheckout').textContent='Review again'};$('checkoutform').onsubmit=async e=>{e.preventDefault();if(!checkoutReviewed){msg('loannotice','Review the selected items before confirming.');return}let f=new FormData(e.target),ids=f.getAll('equipment_ids');if(!f.get('member_id')){msg('loannotice','Choose a member from the suggestions.');return}if(!ids.length){msg('loannotice','Select at least one item.');return}let due=f.get('due_at');let p={member_id:f.get('member_id'),equipment_ids:ids,due_at:due?new Date(due).toISOString():null,comment:f.get('comment')};try{let r=await api('/api/loans',{method:'POST',body:JSON.stringify(p)});msg('loannotice',r.loans.length+' item(s) checked out. Group '+r.loan_group_id.slice(0,8));e.target.reset();checkoutReviewed=false;$('confirmcheckout').hidden=true;$('checkoutreview').textContent='';$('memberselect').value='';$('membersearch').value='';await refresh()}catch(x){msg('loannotice',x.message)}};
+let checkoutReviewed=false;
+$('checkitems').onchange=()=>{checkoutReviewed=false;$('confirmcheckout').hidden=true;$('checkoutreview').textContent=''};
+$('checkitems').addEventListener('change',e=>{
+  if(!e.target.matches('input[name="equipment_ids"]'))return;
+  if(e.target.checked)selectedCheckoutItems.add(e.target.value);
+  else selectedCheckoutItems.delete(e.target.value);
+});
+$('reviewcheckout').onclick=()=>{
+  const selected=[...selectedCheckoutItems].map(id=>eq.find(x=>x.id===id)?.name).filter(Boolean);
+  if(!selected.length){msg('loannotice','Select at least one item.');return}
+  if(!$('memberselect').value){msg('loannotice','Choose a member from the suggestions.');return}
+  checkoutReviewed=true;
+  $('checkoutreview').textContent='Ready to issue: '+selected.join(', ');
+  $('confirmcheckout').hidden=false;
+  $('reviewcheckout').textContent='Review again';
+};
+$('checkoutform').onsubmit=async e=>{
+  e.preventDefault();
+  if(!checkoutReviewed){msg('loannotice','Review the selected items before confirming.');return}
+  const f=new FormData(e.target),ids=[...selectedCheckoutItems];
+  if(!f.get('member_id')){msg('loannotice','Choose a member from the suggestions.');return}
+  if(!ids.length){msg('loannotice','Select at least one item.');return}
+  const due=f.get('due_at');
+  const p={member_id:f.get('member_id'),equipment_ids:ids,due_at:due?new Date(due).toISOString():null,comment:f.get('comment')};
+  try{
+    const r=await api('/api/loans',{method:'POST',body:JSON.stringify(p)});
+    msg('loannotice',r.loans.length+' item(s) checked out. Group '+r.loan_group_id.slice(0,8));
+    e.target.reset();
+    checkoutReviewed=false;
+    selectedCheckoutItems.clear();
+    $('confirmcheckout').hidden=true;
+    $('checkoutreview').textContent='';
+    $('memberselect').value='';
+    $('membersearch').value='';
+    await refresh();
+  }catch(x){msg('loannotice',x.message)}
+};
 window.returnItem=id=>{
   const loan=loans.find(x=>x.id===id);
   if(!loan)return alert('Open loan not found.');
@@ -217,6 +277,7 @@ window.inspectEquipment=async id=>{
     const isRegulator=/détendeur|detendeur|regulator/i.test(categoryName);
     const isCylinder=/bouteille|cylinder/i.test(categoryName);
     const isStab=/stab|buoyancy/i.test(categoryName);
+    const connectionInfo=/détendeur|detendeur/i.test(categoryName)?'':`<br><b>Connection:</b> ${esc(x.regulator_connection==='ETRIER'?'Étrier':x.regulator_connection||'—')}`;
     const specificTivFields=isRegulator?`
       <label>Val. MP (bar)<input type="number" step="0.1" name="val_mp_bar"></label>
       <label>Indication pression manomètre<input type="number" step="0.1" name="gauge_pressure_indication"></label>
@@ -250,12 +311,16 @@ window.inspectEquipment=async id=>{
       octo_hook:'Crochet octopus présent',functional_dumps:'Purges fonctionnelles',fen_stop_functional:'FEN STOP fonctionnel',
       marking_ok:'Marquage OK',general_condition:'État général',holds_pressure_30min:'Tient la pression 30 min'
     };
+    const availableBlocked=x.tiv_status&&x.tiv_status!=='OK';
+    const statusForm=x.status==='checked_out'
+      ? '<p class="muted">Return this item before changing its equipment status.</p>'
+      : `<form id="statusform" class="form"><label>New equipment status<select name="status"><option value="available" ${x.status==='available'?'selected':''} ${availableBlocked?'disabled':''}>In stock for borrowing</option><option value="in_revision" ${x.status==='in_revision'?'selected':''}>In revision</option><option value="reformed" ${x.status==='reformed'?'selected':''}>Reformed</option><option value="stolen" ${x.status==='stolen'?'selected':''}>Stolen</option><option value="sold" ${x.status==='sold'?'selected':''}>Sold</option><option value="recovered" ${x.status==='recovered'?'selected':''}>Recovered</option></select></label>${availableBlocked?'<p class="muted small">A TIV status other than OK prevents the item from being marked available.</p>':''}<label>Reason (required, recorded in event history)<textarea name="comment" rows="2" required maxlength="2000" placeholder="Describe what happened or why the status changed"></textarea></label><button>Save status and event</button><div class="notice" id="statusnotice"></div></form>`;
     $('modtitle').textContent=x.name+' — item details';
     $('modbody').innerHTML=`
       <p>${borrow(x.status)} ${cond(x.condition_status)} ${x.tiv_status?`<span class="badge ${x.tiv_status==='OK'?'good':'bad'}">Latest TIV: ${esc(x.tiv_status)}</span>`:''}</p>
       <div class="layout">
         <section><h3>Equipment information</h3>
-          <p><b>Category:</b> ${esc(x.category_name||'—')}<br><b>Brand:</b> ${esc(x.brand||'—')}<br><b>Connection:</b> ${esc(x.regulator_connection==='ETRIER'?'Étrier':x.regulator_connection||'—')}<br><b>Size:</b> ${esc(x.size||'—')}<br><b>Serial number:</b> ${esc(x.serial_number||'—')}<br><b>QR UUID:</b> ${esc(x.qr_uuid)}<br><b>Borrowing status:</b> ${esc(x.status)}<br><b>Condition:</b> ${esc(x.condition_status)}<br><b>Characteristic date:</b> ${esc(x.characteristic_date||'—')}<br><b>Responsible member:</b> ${esc(mem.find(m=>m.id===x.responsible_member_id)?.full_name||'—')}<br><b>Current borrower:</b> ${esc(x.current_member_name||'—')}<br><b>Checked out:</b> ${esc(x.current_checked_out_at?dt(x.current_checked_out_at):'—')}<br><b>Due:</b> ${esc(x.due_at?dt(x.due_at):'—')}<br><b>Registered:</b> ${esc(dt(x.created_at))}<br><b>Last updated:</b> ${esc(dt(x.updated_at))}<br><b>Description:</b> ${esc(x.description||'—')}</p>
+          <p><b>Category:</b> ${esc(x.category_name||'—')}<br><b>Brand:</b> ${esc(x.brand||'—')}${connectionInfo}<br><b>Size:</b> ${esc(x.size||'—')}<br><b>Serial number:</b> ${esc(x.serial_number||'—')}<br><b>QR UUID:</b> ${esc(x.qr_uuid)}<br><b>Borrowing status:</b> ${esc(x.status)}<br><b>Condition:</b> ${esc(x.condition_status)}<br><b>Characteristic date:</b> ${esc(x.characteristic_date||'—')}<br><b>Responsible member:</b> ${esc(mem.find(m=>m.id===x.responsible_member_id)?.full_name||'—')}<br><b>Current borrower:</b> ${esc(x.current_member_name||'—')}<br><b>Checked out:</b> ${esc(x.current_checked_out_at?dt(x.current_checked_out_at):'—')}<br><b>Due:</b> ${esc(x.due_at?dt(x.due_at):'—')}<br><b>Registered:</b> ${esc(dt(x.created_at))}<br><b>Last updated:</b> ${esc(dt(x.updated_at))}<br><b>Description:</b> ${esc(x.description||'—')}</p>
           <h4>Other characteristics</h4><div>${attributes}</div>
           <p><button class="secondary" onclick="editEquipment('${x.id}')">Edit item</button></p>
         </section>
@@ -269,13 +334,22 @@ window.inspectEquipment=async id=>{
             <button>Save TIV moment</button><div class="notice" id="tivnotice"></div>
           </form>
           <div class="tablewrap"><table><thead><tr><th>Date / status</th><th>Inspection fields</th><th>Comments</th></tr></thead><tbody>
-          ${tiv.map(t=>`<tr><td>${esc(t.inspection_date)}<br><select onchange="setTivStatus('${x.id}','${t.id}',this.value)"><option value="OK" ${t.status_after_tiv==='OK'?'selected':''}>OK</option><option value="NOK" ${t.status_after_tiv==='NOK'?'selected':''}>NOK</option><option value="À réviser" ${t.status_after_tiv==='À réviser'?'selected':''}>À réviser</option></select></td><td>${Object.entries(tivFieldLabels).filter(([key])=>t[key]!==null&&t[key]!==undefined&&t[key]!=='').map(([key,label])=>`<div><b>${esc(label)}:</b> ${esc(typeof t[key]==='boolean'?(t[key]?'Oui':'Non'):t[key])}</div>`).join('')||'—'}</td><td>${esc(t.comments||'—')}</td></tr>`).join('')||'<tr><td colspan="3" class="empty">No TIV moments recorded.</td></tr>'}
+          ${tiv.map(t=>`<tr><td>${esc(t.inspection_date)}<br>${tivBadge(t.status_after_tiv)}</td><td>${Object.entries(tivFieldLabels).filter(([key])=>t[key]!==null&&t[key]!==undefined&&t[key]!=='').map(([key,label])=>`<div><b>${esc(label)}:</b> ${esc(typeof t[key]==='boolean'?(t[key]?'Oui':'Non'):t[key])}</div>`).join('')||'—'}</td><td>${esc(t.comments||'—')}</td></tr>`).join('')||'<tr><td colspan="3" class="empty">No TIV moments recorded.</td></tr>'}
           </tbody></table></div>
         </section>
       </div>
-      <hr style="border:0;border-top:1px solid var(--line);margin:16px 0"><h3>Equipment event history</h3>
+      <hr style="border:0;border-top:1px solid var(--line);margin:16px 0"><h3>Change equipment status</h3>
+      ${statusForm}
+      <h3>Equipment event history</h3>
       ${events.map(v=>`<div class="event"><b>${esc(v.event_type.replaceAll('_',' '))}</b><span class="muted small">${dt(v.occurred_at)}</span><div>${esc(v.comment)}</div></div>`).join('')||'<p class="muted">No history yet.</p>'}`;
     $('modal').classList.add('open');
+    const statusFormElement=$('statusform');
+    if(statusFormElement)statusFormElement.onsubmit=async e=>{
+      e.preventDefault();
+      const form=new FormData(e.target);
+      try{await api('/api/equipment/'+id+'/status',{method:'PATCH',body:JSON.stringify({status:form.get('status'),comment:form.get('comment')})});await refresh();await inspectEquipment(id)}
+      catch(err){msg('statusnotice',err.message)}
+    };
     $('tivform').onsubmit=async e=>{
       e.preventDefault();
       const f=new FormData(e.target),p=Object.fromEntries(f);
@@ -291,10 +365,6 @@ window.inspectEquipment=async id=>{
       catch(err){msg('tivnotice',err.message)}
     };
   }catch(e){alert(e.message)}
-};
-window.setTivStatus=async(id,tivId,status)=>{
-  try{await api('/api/equipment/'+id+'/tiv/'+tivId+'/status',{method:'PATCH',body:JSON.stringify({status_after_tiv:status})});await refresh();await inspectEquipment(id)}
-  catch(e){alert(e.message)}
 };
 $('fieldconfig').onclick=async()=>{let id=$('fieldcat').value;if(!id)return alert('Choose a category first');try{let defs=await getCategoryFields(id);$('modtitle').textContent='Configure category characteristics';$('modbody').innerHTML=`<p class="muted small">JSON field definitions. Types: text, number, date, boolean, select, textarea. Select options are stored in the options array.</p><textarea id="fieldjson" rows="14" style="width:100%;font-family:monospace">${esc(JSON.stringify(defs.map(({id,...f})=>f),null,2))}</textarea><div class="actions"><button id="savefields">Save fields</button></div><div class="notice" id="fieldnotice"></div>`;$('modal').classList.add('open');$('savefields').onclick=async()=>{try{let parsed=JSON.parse($('fieldjson').value);catFields[id]=await api('/api/categories/'+id+'/attributes',{method:'PUT',body:JSON.stringify(parsed)});if($('catselect').value===id)renderAttributeFields('dynamicfields',catFields[id]);msg('fieldnotice','Category fields saved.')}catch(e){msg('fieldnotice',e.message)}}}catch(e){alert(e.message)}};
 $('close').onclick=()=>$('modal').classList.remove('open');
@@ -335,7 +405,7 @@ window.editEquipment=async id=>{
   const cat=$('editcatselect');
   const toggle=clear=>{
     const opt=cat.selectedOptions[0],name=(opt?.textContent||'').toLowerCase();
-    const isReg=/regulator/.test(name);
+    const isDetendeur=/détendeur|detendeur/.test(name),isReg=/regulator/.test(name)&&!isDetendeur;
     const isSized=/\b(bcds?|buoyancy|stabs?|gilets?|wetsuits?|wet suits?|drysuits?|dry suits?)\b/.test(name);
     $('editregulatorfield').hidden=!isReg;
     $('editsizefield').hidden=!isSized;
@@ -393,7 +463,7 @@ window.editMember=async id=>{
 
 refresh().catch(e=>alert('Unable to load application: '+e.message));
 </script></body></html>"###;
- let html=html.replace("__MEMBERS__",&members.to_string()).replace("__READY__",&ready.to_string()).replace("__LOANS__",&loans.to_string()).replace("__REPAIR__",&repair.to_string()).replace("__EQ__",&eq.to_string()).replace("__LEVELS__",&levels);
+ let html=html.replace("__MEMBERS__",&members.to_string()).replace("__READY__",&ready.to_string()).replace("__LOANS__",&loans.to_string()).replace("__REPAIR__",&repair.to_string()).replace("__EQ__",&eq.to_string()).replace("__REGULATORS__",&regulators.to_string()).replace("__STABS__",&stabs.to_string()).replace("__CYLINDERS__",&cylinders.to_string()).replace("__OTHER_EQ__",&other_equipment.to_string()).replace("__LEVELS__",&levels);
  Ok(Html(html))
 }
 
@@ -425,32 +495,15 @@ pub async fn create_tiv_inspection(State(s):State<AppState>,Path(id):Path<Uuid>,
     Ok((StatusCode::CREATED,Json(row)))
 }
 
-pub async fn update_tiv_inspection_status(State(s):State<AppState>,Path((id,tiv_id)):Path<(Uuid,Uuid)>,Json(i):Json<TivStatusRequest>)->Result<Json<TivInspection>,AppError>{
-    validate_tiv_status(&i.status_after_tiv)?;
-    let mut tx=s.db.begin().await?;
-    let exists:Option<Uuid>=sqlx::query_scalar("SELECT id FROM equipment WHERE id=$1 FOR UPDATE").bind(id).fetch_optional(&mut *tx).await?;
-    exists.ok_or(AppError::NotFound)?;
-    let changed=sqlx::query("UPDATE equipment_tiv_inspections SET status_after_tiv=$1 WHERE id=$2 AND equipment_id=$3").bind(&i.status_after_tiv).bind(tiv_id).bind(id).execute(&mut *tx).await?;
-    if changed.rows_affected()==0{return Err(AppError::NotFound)}
-    update_equipment_tiv_availability(&mut tx,id).await?;
-    let row=sqlx::query_as::<_,TivInspection>(&format!("{TIV_SELECT} WHERE id=$1")).bind(tiv_id).fetch_one(&mut *tx).await?;
-    tx.commit().await?;
-    Ok(Json(row))
-}
-
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 enum TivFamily { Generic, Regulator, Cylinder, Stab }
 
 fn tiv_family(category_name:Option<&str>)->TivFamily {
-    let name=category_name.unwrap_or_default().to_lowercase();
-    if name.contains("détendeur")||name.contains("detendeur")||name.contains("regulator") {
-        TivFamily::Regulator
-    } else if name.contains("bouteille")||name.contains("cylinder") {
-        TivFamily::Cylinder
-    } else if name.contains("stab")||name.contains("buoyancy") {
-        TivFamily::Stab
-    } else {
-        TivFamily::Generic
+    match equipment_class(category_name) {
+        EquipmentClass::Regulator=>TivFamily::Regulator,
+        EquipmentClass::Stab=>TivFamily::Stab,
+        EquipmentClass::Cylinder=>TivFamily::Cylinder,
+        EquipmentClass::Other=>TivFamily::Generic,
     }
 }
 
@@ -674,7 +727,7 @@ pub async fn change_equipment_status(State(s):State<AppState>,Path(id):Path<Uuid
         }
     }
     sqlx::query("UPDATE equipment SET status=$1,updated_at=now() WHERE id=$2").bind(&i.status).bind(id).execute(&mut *tx).await?;
-    sqlx::query("INSERT INTO equipment_events(equipment_id,event_type,from_state,to_state,comment) VALUES($1,'condition_changed',jsonb_build_object('status',$2),jsonb_build_object('status',$3),$4)").bind(id).bind(old).bind(&i.status).bind(i.comment.trim()).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO equipment_events(equipment_id,event_type,from_state,to_state,comment) VALUES($1,'status_changed',jsonb_build_object('status',$2),jsonb_build_object('status',$3),$4)").bind(id).bind(old).bind(&i.status).bind(i.comment.trim()).execute(&mut *tx).await?;
     tx.commit().await?;
     Ok(Json(sqlx::query_as::<_,Equipment>(&format!("{EQ_SELECT} WHERE e.id=$1")).bind(id).fetch_one(&s.db).await?))
 }
@@ -706,4 +759,63 @@ pub async fn replace_category_attributes(State(s):State<AppState>, Path(category
     list_category_attributes(State(s),Path(category_id)).await
 }
 
-#[cfg(test)] mod tests {use super::*;#[test]fn allowed_levels_are_fixed(){assert_eq!(LEVELS.len(),12);assert!(!LEVELS.contains(&"N5"));}#[test]fn qr_prefix_is_stable(){assert_eq!(format!("DCM:{}",Uuid::nil()),"DCM:00000000-0000-0000-0000-000000000000");}#[test]fn tiv_status_controls_availability(){assert!(tiv_status_allows_availability(None));assert!(tiv_status_allows_availability(Some("OK")));assert!(!tiv_status_allows_availability(Some("NOK")));assert!(!tiv_status_allows_availability(Some("À réviser")));}#[test]fn tiv_status_values_are_validated(){assert!(validate_tiv_status("OK").is_ok());assert!(validate_tiv_status("NOK").is_ok());assert!(validate_tiv_status("À réviser").is_ok());assert!(validate_tiv_status("Unknown").is_err());}#[test]fn tiv_categories_choose_their_detail_family(){assert_eq!(tiv_family(Some("Détendeur")),TivFamily::Regulator);assert_eq!(tiv_family(Some("Bouteille")),TivFamily::Cylinder);assert_eq!(tiv_family(Some("Stab")),TivFamily::Stab);assert_eq!(tiv_family(Some("Mask")),TivFamily::Generic);assert_eq!(tiv_family(None),TivFamily::Generic);}#[test]fn tiv_details_must_match_the_equipment_family(){let i:NewTivInspection=serde_json::from_value(serde_json::json!({"inspection_date":"2025-01-01","status_after_tiv":"OK","val_mp_bar":9.5})).unwrap();assert!(validate_tiv_details(&i,TivFamily::Regulator).is_ok());assert!(validate_tiv_details(&i,TivFamily::Generic).is_err());}}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn allowed_levels_are_fixed() {
+        assert_eq!(LEVELS.len(), 12);
+        assert!(!LEVELS.contains(&"N5"));
+    }
+
+    #[test]
+    fn qr_prefix_is_stable() {
+        assert_eq!(format!("DCM:{}", Uuid::nil()), "DCM:00000000-0000-0000-0000-000000000000");
+    }
+
+    #[test]
+    fn tiv_status_controls_availability() {
+        assert!(tiv_status_allows_availability(None));
+        assert!(tiv_status_allows_availability(Some("OK")));
+        assert!(!tiv_status_allows_availability(Some("NOK")));
+        assert!(!tiv_status_allows_availability(Some("À réviser")));
+    }
+
+    #[test]
+    fn tiv_status_values_are_validated() {
+        assert!(validate_tiv_status("OK").is_ok());
+        assert!(validate_tiv_status("NOK").is_ok());
+        assert!(validate_tiv_status("À réviser").is_ok());
+        assert!(validate_tiv_status("Unknown").is_err());
+    }
+
+    #[test]
+    fn equipment_category_names_map_to_inventory_classes() {
+        assert_eq!(equipment_class(Some("Détendeur")), EquipmentClass::Regulator);
+        assert_eq!(equipment_class(Some("Stab")), EquipmentClass::Stab);
+        assert_eq!(equipment_class(Some("Bouteille")), EquipmentClass::Cylinder);
+        assert_eq!(equipment_class(Some("Mask")), EquipmentClass::Other);
+        assert_eq!(equipment_class(None), EquipmentClass::Other);
+    }
+
+    #[test]
+    fn tiv_categories_choose_their_detail_family() {
+        assert_eq!(tiv_family(Some("Détendeur")), TivFamily::Regulator);
+        assert_eq!(tiv_family(Some("Bouteille")), TivFamily::Cylinder);
+        assert_eq!(tiv_family(Some("Stab")), TivFamily::Stab);
+        assert_eq!(tiv_family(Some("Mask")), TivFamily::Generic);
+        assert_eq!(tiv_family(None), TivFamily::Generic);
+    }
+
+    #[test]
+    fn tiv_details_must_match_the_equipment_family() {
+        let inspection: NewTivInspection = serde_json::from_value(serde_json::json!({
+            "inspection_date": "2025-01-01",
+            "status_after_tiv": "OK",
+            "val_mp_bar": 9.5
+        })).unwrap();
+        assert!(validate_tiv_details(&inspection, TivFamily::Regulator).is_ok());
+        assert!(validate_tiv_details(&inspection, TivFamily::Generic).is_err());
+    }
+}

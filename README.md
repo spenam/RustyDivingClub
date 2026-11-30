@@ -45,12 +45,14 @@ Diving Club Manager brings these activities together in a single application, he
 - Assign maintenance-responsible members and flag TIV-qualified members.
 - Mark members as part of the material team.
 - Inspect full item details and review its TIV and equipment event history.
-- Use the Overview shortcuts to reach equipment search, registration, TIV, loans and member tasks.
+- Keep each recorded TIV outcome as part of the inspection history; record equipment-status changes with a required event comment.
+- View inventory totals by regulator, stab, cylinder and other equipment classes.
 - Filter inventory by category and size and sort it in either direction.
 
 ### 📦 Equipment loans
 - Find members with case-insensitive name autocomplete.
 - Review a multi-item checkout before confirming it.
+- Filter available checkout items by category while keeping selections across categories.
 - Check equipment out to club members.
 - Include multiple items in a single loan.
 - Record checkout and expected return dates.
