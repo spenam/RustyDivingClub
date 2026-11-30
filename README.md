@@ -45,6 +45,7 @@ Diving Club Manager brings these activities together in a single application, he
 - Assign maintenance-responsible members and flag TIV-qualified members.
 - Mark members as part of the material team.
 - Inspect full item details and review its TIV and equipment event history.
+- Use the Overview shortcuts to reach equipment search, registration, TIV, loans and member tasks.
 - Filter inventory by category and size and sort it in either direction.
 
 ### 📦 Equipment loans
@@ -100,6 +101,8 @@ Deployment safeguards:
 ### Database initialization
 
 The database schema is defined in `migrations/0001_initial.sql` and is intended for a **brand-new PostgreSQL database**. Recreate the database from scratch when testing schema changes; this project does not yet maintain upgrade migrations for an existing database.
+
+TIV records keep the shared date, status and comments in `equipment_tiv_inspections`. Regulator, cylinder and stab measurements are stored in their own one-to-one detail tables, while `latest_equipment_tiv` provides the current inspection status for inventory and availability checks.
 
 ## 🚀 Getting started
 
