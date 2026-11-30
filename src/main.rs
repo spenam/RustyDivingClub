@@ -3,7 +3,7 @@ mod state;
 mod error;
 mod export;
 
-use axum::{routing::get, Router};
+use axum::{extract::DefaultBodyLimit, routing::get, Router};
 use sqlx::postgres::PgPoolOptions;
 use std::{env, net::SocketAddr};
 use tower_http::trace::TraceLayer;
@@ -41,6 +41,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/categories", get(routes::list_categories).post(routes::create_category))
         .route("/api/categories/:id/attributes", get(routes::list_category_attributes).put(routes::replace_category_attributes))
         .route("/api/members", get(routes::list_members).post(routes::create_member))
+        .route("/api/members/import", axum::routing::post(routes::import_members).layer(DefaultBodyLimit::max(10 * 1024 * 1024)))
         .route("/api/members/:id", axum::routing::patch(routes::update_member))
         .route("/api/loans", get(routes::list_loans).post(routes::checkout))
         .route("/api/loans/:id/return", axum::routing::post(routes::return_equipment))
