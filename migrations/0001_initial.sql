@@ -23,6 +23,7 @@ CREATE TABLE members (
 );
 
 CREATE INDEX members_diving_level_idx ON members(diving_level);
+CREATE INDEX members_full_name_idx ON members(full_name);
 
 -- ---------------------------------------------------------------------------
 -- Equipment categories & equipment
@@ -59,6 +60,10 @@ CREATE TABLE equipment (
 );
 
 CREATE INDEX equipment_status_idx ON equipment(status);
+CREATE INDEX equipment_category_idx ON equipment(category_id);
+CREATE INDEX equipment_responsible_member_idx
+    ON equipment(responsible_member_id) WHERE responsible_member_id IS NOT NULL;
+CREATE INDEX equipment_name_idx ON equipment(name);
 
 -- Keep updated_at accurate (the old schema had the column but nothing maintained it).
 CREATE OR REPLACE FUNCTION set_updated_at() RETURNS trigger AS $$
@@ -72,8 +77,8 @@ CREATE TRIGGER equipment_set_updated_at
     BEFORE UPDATE ON equipment
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
--- A TIV inspection is a dated event for any equipment item. Category-specific
--- measurements are nullable because each equipment family uses different fields.
+-- Every inspection shares its date, outcome and comments. Family-specific
+-- measurements live in one-to-one tables so unrelated fields stay out of rows.
 CREATE TABLE equipment_tiv_inspections (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     equipment_id UUID NOT NULL REFERENCES equipment(id) ON DELETE CASCADE,
@@ -81,6 +86,13 @@ CREATE TABLE equipment_tiv_inspections (
     comments TEXT,
     status_after_tiv TEXT NOT NULL
         CHECK (status_after_tiv IN ('OK', 'NOK', 'À réviser')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE equipment_tiv_regulator_details (
+    inspection_id UUID PRIMARY KEY
+        REFERENCES equipment_tiv_inspections(id) ON DELETE CASCADE,
     val_mp_bar DOUBLE PRECISION,
     gauge_pressure_indication DOUBLE PRECISION,
     second_stage_hose_first_stage TEXT,
@@ -90,22 +102,30 @@ CREATE TABLE equipment_tiv_inspections (
     octopus_hose_first_stage TEXT,
     octopus_hose_octopus TEXT,
     gauge_hose_first_stage TEXT,
-    gauge_hose_gauge TEXT,
+    gauge_hose_gauge TEXT
+);
+
+CREATE TABLE equipment_tiv_cylinder_details (
+    inspection_id UUID PRIMARY KEY
+        REFERENCES equipment_tiv_inspections(id) ON DELETE CASCADE,
     ffessm_database_ok BOOLEAN,
     tiv_technician TEXT,
     post_tiv_status TEXT
         CHECK (post_tiv_status IS NULL OR post_tiv_status IN ('OK', 'À requalifier')),
     external_repairs TEXT,
-    internal_repairs TEXT,
+    internal_repairs TEXT
+);
+
+CREATE TABLE equipment_tiv_stab_details (
+    inspection_id UUID PRIMARY KEY
+        REFERENCES equipment_tiv_inspections(id) ON DELETE CASCADE,
     octo_hook BOOLEAN,
     functional_dumps BOOLEAN,
     fen_stop_functional BOOLEAN,
     marking_ok BOOLEAN,
     general_condition TEXT
         CHECK (general_condition IS NULL OR general_condition IN ('Usée', 'Moyenne', 'Bonne', 'Neuve')),
-    holds_pressure_30min BOOLEAN,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    holds_pressure_30min BOOLEAN
 );
 
 CREATE INDEX equipment_tiv_inspections_latest_idx
@@ -114,6 +134,12 @@ CREATE INDEX equipment_tiv_inspections_latest_idx
 CREATE TRIGGER equipment_tiv_inspections_set_updated_at
     BEFORE UPDATE ON equipment_tiv_inspections
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+CREATE VIEW latest_equipment_tiv AS
+SELECT DISTINCT ON (equipment_id)
+    id, equipment_id, inspection_date, status_after_tiv
+FROM equipment_tiv_inspections
+ORDER BY equipment_id, inspection_date DESC, created_at DESC, id DESC;
 
 -- ---------------------------------------------------------------------------
 -- Loans
