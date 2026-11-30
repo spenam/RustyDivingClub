@@ -12,6 +12,7 @@ CREATE TABLE members (
     full_name    TEXT NOT NULL,
     active       BOOLEAN NOT NULL DEFAULT TRUE,
     diving_level TEXT,
+    apnea_level  TEXT,
     material     BOOLEAN NOT NULL DEFAULT FALSE,
     tiv_qualified BOOLEAN NOT NULL DEFAULT FALSE,
     created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -19,6 +20,14 @@ CREATE TABLE members (
         CHECK (diving_level IS NULL OR diving_level IN (
             'N1','PN1','N2','PN2','N3','PN3',
             'N4','PN4','E1','E2','E3','E4'
+        )),
+    CONSTRAINT members_apnea_level_check
+        CHECK (apnea_level IS NULL OR apnea_level IN (
+            'Débutant',
+            'Apnéiste (Indoor Freediver 1*)',
+            'Apnéiste en eau libre (Outdoor Freediver 1*)',
+            'Apnéiste confirmé (Indoor Freediver 2*)',
+            'MEF1','MEF2','IE2'
         ))
 );
 
