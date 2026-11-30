@@ -54,11 +54,11 @@ pub async fn export_workbook(db: &PgPool) -> Result<Response, AppError> {
 
     let members = json_rows(db, r#"
         SELECT jsonb_build_array(id::text, full_name, diving_level,
-                                 active::text, tiv_qualified::text, created_at::text) AS data
+                                 active::text, material::text, tiv_qualified::text, created_at::text) AS data
         FROM members ORDER BY full_name, id
     "#).await?;
     add_sheet(&mut workbook, "Members",
-        &["member_id","full_name","diving_level","active","tiv_qualified","created_at"],
+        &["member_id","full_name","diving_level","active","material","tiv_qualified","created_at"],
         members)?;
 
     let categories = json_rows(db, r#"
@@ -119,12 +119,37 @@ pub async fn export_workbook(db: &PgPool) -> Result<Response, AppError> {
         &["event_id","equipment_id","loan_id","event_type","from_state_json",
           "to_state_json","occurred_at"], history)?;
 
+    let tiv_inspections = json_rows(db, r#"
+        SELECT jsonb_build_array(id::text, equipment_id::text, inspection_date::text,
+            val_mp_bar::text, gauge_pressure_indication::text,
+            second_stage_hose_first_stage, second_stage_hose_second_stage,
+            ds_hose_first_stage, ds_hose_ds, octopus_hose_first_stage,
+            octopus_hose_octopus, gauge_hose_first_stage, gauge_hose_gauge,
+            ffessm_database_ok::text, tiv_technician, post_tiv_status,
+            external_repairs, internal_repairs, octo_hook::text,
+            functional_dumps::text, fen_stop_functional::text, marking_ok::text,
+            general_condition, holds_pressure_30min::text, comments,
+            status_after_tiv, created_at::text, updated_at::text) AS data
+        FROM equipment_tiv_inspections
+        ORDER BY equipment_id, inspection_date, created_at, id
+    "#).await?;
+    add_sheet(&mut workbook, "TIV History",
+        &["tiv_id","equipment_id","inspection_date","val_mp_bar",
+          "gauge_pressure_indication","second_stage_hose_first_stage",
+          "second_stage_hose_second_stage","ds_hose_first_stage","ds_hose_ds",
+          "octopus_hose_first_stage","octopus_hose_octopus",
+          "gauge_hose_first_stage","gauge_hose_gauge","ffessm_database_ok",
+          "tiv_technician","post_tiv_status","external_repairs","internal_repairs",
+          "octo_hook","functional_dumps","fen_stop_functional","marking_ok",
+          "general_condition","holds_pressure_30min","comments","status_after_tiv",
+          "created_at","updated_at"], tiv_inspections)?;
+
     let exported_at = chrono::Utc::now().to_rfc3339();
     add_sheet(&mut workbook, "Backup Info",
         &["field","value"],
         vec![
             vec!["format".into(), "Diving Club Manager workbook backup".into()],
-            vec!["format_version".into(), "3".into()],
+            vec!["format_version".into(), "4".into()],
             vec!["exported_at_utc".into(), exported_at],
             vec!["record_ids".into(), "UUIDs are stable identifiers; keep them unchanged for future import".into()],
             vec!["import_policy".into(), "Future imports should be validated and previewed before applying; this workbook is not a direct database restore file".into()],
