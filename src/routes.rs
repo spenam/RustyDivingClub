@@ -1,5 +1,5 @@
 use axum::{extract::{Path, State}, http::StatusCode, response::Html, Json};
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 use uuid::Uuid;
@@ -7,13 +7,13 @@ use validator::Validate;
 use crate::{error::AppError, state::AppState};
 
 const LEVELS: [&str;12] = ["N1","PN1","N2","PN2","N3","PN3","N4","PN4","E1","E2","E3","E4"];
-const EQ_SELECT: &str = "SELECT e.id,e.qr_uuid,e.category_id,c.name category_name,e.name,e.brand,e.regulator_connection,e.size,e.description,e.serial_number,e.attributes,e.responsible_member_id,e.characteristic_date,e.status,e.condition_status,e.created_at,e.updated_at,l.member_id current_member_id,m.full_name current_member_name,l.checked_out_at current_checked_out_at,l.due_at,t.status_after_tiv tiv_status FROM equipment e LEFT JOIN equipment_categories c ON c.id=e.category_id LEFT JOIN loans l ON l.equipment_id=e.id AND l.returned_at IS NULL LEFT JOIN members m ON m.id=l.member_id LEFT JOIN latest_equipment_tiv t ON t.equipment_id=e.id";
+const EQ_SELECT: &str = "SELECT e.id,e.qr_uuid,e.category_id,c.name category_name,e.name,e.brand,e.regulator_connection,e.size,e.description,e.serial_number,e.attributes,e.responsible_member_id,e.characteristic_date,e.status,e.condition_status,e.created_at,e.updated_at,l.member_id current_member_id,m.full_name current_member_name,l.checked_out_at current_checked_out_at,l.due_at,t.status_after_tiv tiv_status,t.post_tiv_status FROM equipment e LEFT JOIN equipment_categories c ON c.id=e.category_id LEFT JOIN loans l ON l.equipment_id=e.id AND l.returned_at IS NULL LEFT JOIN members m ON m.id=l.member_id LEFT JOIN latest_equipment_tiv t ON t.equipment_id=e.id";
 const LOAN_SELECT: &str = "SELECT l.id,l.loan_group_id,l.equipment_id,e.name equipment_name,l.member_id,m.full_name member_name,l.checked_out_at,l.due_at,l.returned_at,l.notes FROM loans l JOIN equipment e ON e.id=l.equipment_id JOIN members m ON m.id=l.member_id";
-const TIV_SELECT: &str = "SELECT i.id,i.equipment_id,i.inspection_date,r.val_mp_bar,r.gauge_pressure_indication,r.second_stage_hose_first_stage,r.second_stage_hose_second_stage,r.ds_hose_first_stage,r.ds_hose_ds,r.octopus_hose_first_stage,r.octopus_hose_octopus,r.gauge_hose_first_stage,r.gauge_hose_gauge,c.ffessm_database_ok,c.tiv_technician,c.post_tiv_status,c.external_repairs,c.internal_repairs,s.octo_hook,s.functional_dumps,s.fen_stop_functional,s.marking_ok,s.general_condition,s.holds_pressure_30min,i.comments,i.status_after_tiv,i.created_at FROM equipment_tiv_inspections i LEFT JOIN equipment_tiv_regulator_details r ON r.inspection_id=i.id LEFT JOIN equipment_tiv_cylinder_details c ON c.inspection_id=i.id LEFT JOIN equipment_tiv_stab_details s ON s.inspection_id=i.id";
+const TIV_SELECT: &str = "SELECT i.id,i.equipment_id,i.inspection_date,r.val_mp_bar,r.gauge_pressure_indication,r.second_stage_hose_first_stage,r.second_stage_hose_second_stage,r.ds_hose_first_stage,r.ds_hose_ds,r.octopus_hose_first_stage,r.octopus_hose_octopus,r.gauge_hose_first_stage,r.gauge_hose_gauge,c.ffessm_database_ok,c.tiv_technician,c.post_tiv_status,c.external_repairs,c.internal_repairs,s.octo_hook,s.functional_dumps,s.fen_stop_functional,s.marking_ok,s.general_condition,s.holds_pressure_30min,i.comments,i.status_after_tiv,i.entry_type,i.created_at FROM equipment_tiv_inspections i LEFT JOIN equipment_tiv_regulator_details r ON r.inspection_id=i.id LEFT JOIN equipment_tiv_cylinder_details c ON c.inspection_id=i.id LEFT JOIN equipment_tiv_stab_details s ON s.inspection_id=i.id";
 
-#[derive(Debug,Serialize,FromRow)] pub struct Equipment { pub id:Uuid,pub qr_uuid:Uuid,pub category_id:Option<Uuid>,pub category_name:Option<String>,pub name:String,pub brand:Option<String>,pub regulator_connection:Option<String>,pub size:Option<String>,pub description:Option<String>,pub serial_number:Option<String>,pub attributes:serde_json::Value,pub responsible_member_id:Option<Uuid>,pub characteristic_date:Option<chrono::NaiveDate>,pub status:String,pub condition_status:String,pub created_at:DateTime<Utc>,pub updated_at:DateTime<Utc>,pub current_member_id:Option<Uuid>,pub current_member_name:Option<String>,pub current_checked_out_at:Option<DateTime<Utc>>,pub due_at:Option<DateTime<Utc>>,pub tiv_status:Option<String> }
+#[derive(Debug,Serialize,FromRow)] pub struct Equipment { pub id:Uuid,pub qr_uuid:Uuid,pub category_id:Option<Uuid>,pub category_name:Option<String>,pub name:String,pub brand:Option<String>,pub regulator_connection:Option<String>,pub size:Option<String>,pub description:Option<String>,pub serial_number:Option<String>,pub attributes:serde_json::Value,pub responsible_member_id:Option<Uuid>,pub characteristic_date:Option<chrono::NaiveDate>,pub status:String,pub condition_status:String,pub created_at:DateTime<Utc>,pub updated_at:DateTime<Utc>,pub current_member_id:Option<Uuid>,pub current_member_name:Option<String>,pub current_checked_out_at:Option<DateTime<Utc>>,pub due_at:Option<NaiveDate>,pub tiv_status:Option<String>,pub post_tiv_status:Option<String> }
 #[derive(Debug,Serialize,FromRow)] pub struct Member { pub id:Uuid,pub full_name:String,pub diving_level:Option<String>,pub active:bool,pub material:bool,pub tiv_qualified:bool,pub created_at:DateTime<Utc> }
-#[derive(Debug,Serialize,FromRow)] pub struct Loan { pub id:Uuid,pub loan_group_id:Uuid,pub equipment_id:Uuid,pub equipment_name:String,pub member_id:Uuid,pub member_name:String,pub checked_out_at:DateTime<Utc>,pub due_at:Option<DateTime<Utc>>,pub returned_at:Option<DateTime<Utc>>,pub notes:Option<String> }
+#[derive(Debug,Serialize,FromRow)] pub struct Loan { pub id:Uuid,pub loan_group_id:Uuid,pub equipment_id:Uuid,pub equipment_name:String,pub member_id:Uuid,pub member_name:String,pub checked_out_at:DateTime<Utc>,pub due_at:Option<NaiveDate>,pub returned_at:Option<DateTime<Utc>>,pub notes:Option<String> }
 #[derive(Debug,Serialize,FromRow)] pub struct EquipmentEvent { pub id:Uuid,pub equipment_id:Uuid,pub loan_id:Option<Uuid>,pub event_type:String,pub from_state:Option<serde_json::Value>,pub to_state:Option<serde_json::Value>,pub comment:String,pub occurred_at:DateTime<Utc> }
 #[derive(Debug,Serialize,FromRow)] pub struct Category { pub id:Uuid,pub name:String,pub description:Option<String> }
 #[derive(Debug,Deserialize,Validate)] pub struct NewEquipment { #[validate(length(min=1,max=160))] pub name:String,pub category_id:Option<Uuid>,#[validate(length(max=120))] pub brand:Option<String>,pub regulator_connection:Option<String>,#[validate(length(max=40))] pub size:Option<String>,pub description:Option<String>,pub serial_number:Option<String>,#[serde(default)] pub attributes:serde_json::Value,pub responsible_member_id:Option<Uuid>,pub characteristic_date:Option<chrono::NaiveDate>,pub comment:Option<String> }
@@ -72,6 +72,7 @@ pub struct TivInspection {
     pub holds_pressure_30min: Option<bool>,
     pub comments: Option<String>,
     pub status_after_tiv: String,
+    pub entry_type: String,
     pub created_at: DateTime<Utc>,
 }
 #[derive(Debug,Deserialize)]
@@ -101,9 +102,10 @@ pub struct NewTivInspection {
     pub comments: Option<String>,
     pub status_after_tiv: String,
 }
-#[derive(Debug,Deserialize)] pub struct CheckoutRequest { pub equipment_id:Option<Uuid>,pub equipment_ids:Option<Vec<Uuid>>,pub member_id:Uuid,pub due_at:Option<DateTime<Utc>>,pub notes:Option<String>,pub comment:Option<String> }
+#[derive(Debug,Deserialize)] pub struct CheckoutRequest { pub equipment_id:Option<Uuid>,pub equipment_ids:Option<Vec<Uuid>>,pub member_id:Uuid,pub due_at:Option<NaiveDate>,pub notes:Option<String>,pub comment:Option<String> }
 #[derive(Debug,Deserialize,Default)] pub struct ReturnRequest { pub comment:Option<String>,pub condition_status:Option<String> }
 #[derive(Debug,Deserialize)] pub struct ConditionRequest { pub condition_status:String,pub comment:String }
+#[derive(Debug,Deserialize)] pub struct RevisionRequest { pub comment:String }
 fn check_comment(c:&str)->Result<(),AppError>{if c.trim().is_empty(){return Err(AppError::BadRequest("A non-empty comment is required".into()))}if c.len()>2000{return Err(AppError::BadRequest("Comment must be at most 2000 characters".into()))}Ok(())}
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
@@ -126,41 +128,97 @@ pub async fn health()->Json<serde_json::Value>{Json(serde_json::json!({"status":
 pub async fn dashboard(State(s):State<AppState>)->Result<Html<String>,AppError>{
  let members:i64=sqlx::query_scalar("SELECT count(*) FROM members WHERE active=true").fetch_one(&s.db).await?;
  let eq:i64=sqlx::query_scalar("SELECT count(*) FROM equipment").fetch_one(&s.db).await?;
- let ready:i64=sqlx::query_scalar("SELECT count(*) FROM equipment WHERE status='available' AND condition_status='ready'").fetch_one(&s.db).await?;
+ let ready:i64=sqlx::query_scalar("SELECT count(*) FROM equipment e LEFT JOIN latest_equipment_tiv t ON t.equipment_id=e.id WHERE e.status='available' AND e.condition_status='ready' AND (t.status_after_tiv IS NULL OR t.status_after_tiv='OK') AND (t.post_tiv_status IS NULL OR t.post_tiv_status='OK')").fetch_one(&s.db).await?;
  let repair:i64=sqlx::query_scalar("SELECT count(*) FROM equipment WHERE condition_status='needs_repair'").fetch_one(&s.db).await?;
  let loans:i64=sqlx::query_scalar("SELECT count(*) FROM loans WHERE returned_at IS NULL").fetch_one(&s.db).await?;
- let class_rows=sqlx::query_as::<_,(Option<String>,i64)>("SELECT c.name,count(e.id) FROM equipment e LEFT JOIN equipment_categories c ON c.id=e.category_id GROUP BY c.name").fetch_all(&s.db).await?;
- let (mut regulators,mut stabs,mut cylinders,mut other_equipment)=(0i64,0i64,0i64,0i64);
- for (name,count) in class_rows {
-  match equipment_class(name.as_deref()) {
-   EquipmentClass::Regulator=>regulators+=count,
-   EquipmentClass::Stab=>stabs+=count,
-   EquipmentClass::Cylinder=>cylinders+=count,
-   EquipmentClass::Other=>other_equipment+=count,
-  }
+ let class_rows=sqlx::query_as::<_,(Option<String>,i64,i64,i64,i64,i64)>("SELECT c.name,COUNT(e.id),COUNT(e.id) FILTER (WHERE e.status='available' AND e.condition_status='ready' AND (t.status_after_tiv IS NULL OR t.status_after_tiv='OK') AND (t.post_tiv_status IS NULL OR t.post_tiv_status='OK')),COUNT(e.id) FILTER (WHERE e.status IN ('checked_out','in_revision')),COUNT(e.id) FILTER (WHERE e.condition_status='needs_repair'),COUNT(e.id) FILTER (WHERE (t.status_after_tiv='À réviser' OR t.post_tiv_status='À requalifier') AND e.status<>'in_revision') FROM equipment e LEFT JOIN equipment_categories c ON c.id=e.category_id LEFT JOIN latest_equipment_tiv t ON t.equipment_id=e.id GROUP BY c.name").fetch_all(&s.db).await?;
+ let (mut regulators,mut stabs,mut cylinders,mut other_equipment)=((0i64,0i64,0i64,0i64,0i64),(0i64,0i64,0i64,0i64,0i64),(0i64,0i64,0i64,0i64,0i64),(0i64,0i64,0i64,0i64,0i64));
+ for (name,total,in_stock,on_loan_revision,needs_repair,awaiting_review) in class_rows {
+  let totals=match equipment_class(name.as_deref()) {
+   EquipmentClass::Regulator=>&mut regulators,
+   EquipmentClass::Stab=>&mut stabs,
+   EquipmentClass::Cylinder=>&mut cylinders,
+   EquipmentClass::Other=>&mut other_equipment,
+  };
+  totals.0+=total;totals.1+=in_stock;totals.2+=on_loan_revision;totals.3+=needs_repair;totals.4+=awaiting_review;
  }
+ let category_stats=[
+  ("Détendeurs",regulators),("Stabs",stabs),("Bouteilles",cylinders),("Others",other_equipment)
+ ].iter().map(|(name,(total,in_stock,on_loan_revision,needs_repair,awaiting_review))|format!("<tr><th>{name}</th><td>{total}</td><td>{in_stock}</td><td>{on_loan_revision}</td><td>{needs_repair}</td><td>{awaiting_review}</td></tr>")).collect::<String>();
  let levels=LEVELS.iter().map(|x|format!("<option>{x}</option>")).collect::<String>();
  let html=r###"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Diving Club Manager</title><style>
-:root{--bg:#071923;--p:#102936;--line:#254655;--txt:#edf7fa;--muted:#91abb7;--mint:#64e0c0;--warn:#ffc66d;--red:#ff8989}*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 85% -10%,#174052 0,transparent 38%),var(--bg);color:var(--txt);font:14px/1.5 system-ui,sans-serif}.shell{max-width:1400px;margin:auto;padding:28px 22px 55px}.top,.head,.tools,.actions{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.top{margin-bottom:24px}.eyebrow{color:var(--mint);font-size:11px;letter-spacing:.15em;font-weight:800}h1{margin:3px 0;font-size:32px}h2{font-size:18px;margin:0}.muted{color:var(--muted)}.stats{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:18px}.class-stats{grid-template-columns:repeat(4,1fr);margin-top:-6px}.class-stats .stat strong{font-size:24px}.stat,.panel{background:linear-gradient(145deg,#153443,#0d232f);border:1px solid var(--line);border-radius:15px;padding:17px;box-shadow:0 10px 30px #0002}.stat strong{display:block;font-size:29px}.stat small{color:var(--muted)}.tabs{display:flex;gap:8px;margin-bottom:15px;flex-wrap:wrap}.tab,button{border:0;border-radius:9px;padding:10px 14px;background:var(--mint);color:#06232b;font-weight:800;cursor:pointer}.tab{background:#102936;color:#c5d8df;border:1px solid var(--line)}.tab.active{background:var(--mint);color:#06232b}.view{display:none}.view.active{display:block}.layout{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(280px,.8fr);gap:15px;align-items:start}.panel{margin-bottom:15px}.head{margin-bottom:14px}input,select,textarea{width:100%;min-width:0;background:#091f2a;color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:10px;font:inherit}label{display:grid;gap:5px;color:#c4d7de;font-size:12px;flex:1;min-width:125px}[hidden]{display:none!important}.form{display:grid;gap:10px}.formrow{display:flex;gap:8px;align-items:end;flex-wrap:wrap}.tablewrap{overflow:auto}table{width:100%;border-collapse:collapse;white-space:nowrap}th{text-align:left;color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.1em;padding:10px;border-bottom:1px solid var(--line)}td{padding:11px 9px;border-bottom:1px solid #24425088}.badge{display:inline-block;border-radius:7px;padding:3px 7px;font-size:11px;font-weight:800;background:#1b3b49}.good{background:#16483e;color:#8ef0d3}.bad{background:#55343a;color:#ffb0b0}.warn{background:#55472e;color:#ffdc9c}.secondary{background:#1b3b49;color:#d8e8ed;border:1px solid var(--line)}.notice{color:var(--mint);font-size:12px;min-height:18px}.empty{text-align:center;color:var(--muted);padding:25px}.checks{display:grid;grid-template-columns:repeat(2,1fr);gap:7px;max-height:200px;overflow:auto}.check{display:flex;gap:7px;align-items:center;background:#091f2a;padding:8px;border-radius:8px}.check input{width:auto}.modal{display:none;position:fixed;inset:0;background:#000b;place-items:center;padding:16px}.modal.open{display:grid}.modalbox{background:#102936;border:1px solid var(--line);border-radius:15px;padding:20px;width:min(900px,100%);max-height:90vh;overflow:auto}.event{border-left:2px solid #4b9d8d;padding:0 0 13px 12px;margin-left:6px}.event strong{display:block}.small{font-size:11px}@media(max-width:900px){.layout{grid-template-columns:1fr}.stats{grid-template-columns:repeat(3,1fr)}.class-stats{grid-template-columns:repeat(2,1fr)}}@media(max-width:600px){.shell{padding:18px 12px}.stats{grid-template-columns:repeat(2,1fr)}}
+:root{--bg:#071923;--p:#102936;--line:#254655;--txt:#edf7fa;--muted:#91abb7;--mint:#64e0c0;--warn:#ffc66d;--red:#ff8989}*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 85% -10%,#174052 0,transparent 38%),var(--bg);color:var(--txt);font:14px/1.5 system-ui,sans-serif}.shell{max-width:1400px;margin:auto;padding:28px 22px 55px}.top,.head,.tools,.actions{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.top{margin-bottom:24px}.eyebrow{color:var(--mint);font-size:11px;letter-spacing:.15em;font-weight:800}h1{margin:3px 0;font-size:32px}h2{font-size:18px;margin:0}.muted{color:var(--muted)}.stats{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:18px}.class-stats{grid-template-columns:repeat(4,1fr);margin-top:-6px}.class-stats .stat strong{font-size:24px}.stat,.panel{background:linear-gradient(145deg,#153443,#0d232f);border:1px solid var(--line);border-radius:15px;padding:17px;box-shadow:0 10px 30px #0002}.stat strong{display:block;font-size:29px}.stat small{color:var(--muted)}.tabs{display:flex;gap:8px;margin-bottom:15px;flex-wrap:wrap}.tab,button{border:0;border-radius:9px;padding:10px 14px;background:var(--mint);color:#06232b;font-weight:800;cursor:pointer}.tab{background:#102936;color:#c5d8df;border:1px solid var(--line)}.tab.active{background:var(--mint);color:#06232b}.view{display:none}.view.active{display:block}.layout{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(280px,.8fr);gap:15px;align-items:start}.panel{margin-bottom:15px}.head{margin-bottom:14px}input,select,textarea{width:100%;min-width:0;background:#091f2a;color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:10px;font:inherit}label{display:grid;gap:5px;color:#c4d7de;font-size:12px;flex:1;min-width:125px}[hidden]{display:none!important}.form{display:grid;gap:10px}.form-section{border:1px solid var(--line);border-radius:10px;padding:12px}.form-section h3{margin:0 0 9px;font-size:14px;color:var(--mint)}.formrow{display:flex;gap:8px;align-items:end;flex-wrap:wrap}.tablewrap{overflow:auto}table{width:100%;border-collapse:collapse;white-space:nowrap}th{text-align:left;color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.1em;padding:10px;border-bottom:1px solid var(--line)}td{padding:11px 9px;border-bottom:1px solid #24425088}.badge{display:inline-block;border-radius:7px;padding:3px 7px;font-size:11px;font-weight:800;background:#1b3b49}.good{background:#16483e;color:#8ef0d3}.bad{background:#55343a;color:#ffb0b0}.warn{background:#55472e;color:#ffdc9c}.secondary{background:#1b3b49;color:#d8e8ed;border:1px solid var(--line)}.notice{color:var(--mint);font-size:12px;min-height:18px}.empty{text-align:center;color:var(--muted);padding:25px}.checks{display:grid;grid-template-columns:repeat(2,1fr);gap:7px;max-height:200px;overflow:auto}.check{display:flex;gap:7px;align-items:center;background:#091f2a;padding:8px;border-radius:8px}.check input{width:auto}.modal{display:none;position:fixed;inset:0;background:#000b;place-items:center;padding:16px}.modal.open{display:grid}.modalbox{background:#102936;border:1px solid var(--line);border-radius:15px;padding:20px;width:min(900px,100%);max-height:90vh;overflow:auto}.event{border-left:2px solid #4b9d8d;padding:0 0 13px 12px;margin-left:6px}.event strong{display:block}.small{font-size:11px}@media(max-width:900px){.layout{grid-template-columns:1fr}.stats{grid-template-columns:repeat(3,1fr)}.class-stats{grid-template-columns:repeat(2,1fr)}}@media(max-width:600px){.shell{padding:18px 12px}.stats{grid-template-columns:repeat(2,1fr)}}
 .export-btn{display:inline-flex;align-items:center;justify-content:center;padding:11px 18px;border-radius:9px;background:var(--mint);color:#06232b;font-weight:800;text-decoration:none;border:1px solid var(--mint)}
 .export-btn:hover{background:#a0f5df;transform:translateY(-1px)}
 </style></head><body><main class="shell"><header class="top"><div><div class="eyebrow">DIVING CLUB / OPERATIONS</div><h1>Diving Club Manager</h1><div class="muted">Equipment, members and lending in one place.</div></div><a href="/api/export.xlsx" class="export-btn">↓ Export Excel backup </a><span class="badge good">Local workspace</span></header>
-<section class="stats"><div class="stat"><small>Active members</small><strong>__MEMBERS__</strong></div><div class="stat"><small>In stock for borrowing</small><strong>__READY__</strong></div><div class="stat"><small>Open item loans</small><strong>__LOANS__</strong></div><div class="stat"><small>Needs repair</small><strong>__REPAIR__</strong></div><div class="stat"><small>Total equipment</small><strong>__EQ__</strong></div></section>
-<section class="stats class-stats"><div class="stat"><small>Détendeurs</small><strong>__REGULATORS__</strong></div><div class="stat"><small>Stabs</small><strong>__STABS__</strong></div><div class="stat"><small>Bouteilles</small><strong>__CYLINDERS__</strong></div><div class="stat"><small>Others</small><strong>__OTHER_EQ__</strong></div></section>
+<section class="stats"><div class="stat"><small>Active members</small><strong>__MEMBERS__</strong></div><div class="stat"><small>In stock</small><strong>__READY__</strong></div><div class="stat"><small>Open item loans</small><strong>__LOANS__</strong></div><div class="stat"><small>Needs repair</small><strong>__REPAIR__</strong></div><div class="stat"><small>Total equipment</small><strong>__EQ__</strong></div></section>
+<section class="panel"><div class="head"><div><h2>Equipment by category</h2><span class="muted small">Needs repair is a condition and may overlap with items in revision.</span></div></div><div class="tablewrap"><table><thead><tr><th>Category</th><th>Total</th><th>In stock</th><th>On loan / in revision</th><th>Needs repair</th><th>Awaiting review</th></tr></thead><tbody>__CATEGORY_STATS__</tbody></table></div></section>
 <nav class="tabs"><button class="tab active" data-view="equipment">Equipment</button><button class="tab" data-view="loans">Loans & returns</button><button class="tab" data-view="members">Members</button></nav>
-<section class="view active" id="equipment"><div class="layout"><article class="panel"><div class="head"><div><h2>Equipment inventory</h2><span class="muted small">Search to inspect an item or record a TIV.</span></div><div class="tools"><input id="eqsearch" placeholder="Search…" style="width:160px"><select id="eqfilter" style="width:150px"><option value="">All statuses</option><option value="available">In stock for borrowing</option><option value="checked_out">Borrowed</option><option value="in_revision">In revision</option><option value="needs_repair">Needs repair</option></select><select id="eqcategory" style="width:145px"><option value="">All categories</option></select><select id="eqsize" style="width:110px"><option value="">All sizes</option></select><select id="eqsort" style="width:125px"><option value="asc">Name A–Z</option><option value="desc">Name Z–A</option></select></div></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Category</th><th>Borrowing</th><th>Condition</th><th>Latest TIV</th><th>Borrower</th><th></th></tr></thead><tbody id="eqrows"></tbody></table></div></article>
-<aside class="panel"><h2>Register equipment</h2><form id="eqform" class="form" style="margin-top:12px"><label>Name<input name="name" id="eqname" required></label><label>Category<select name="category_id" id="catselect"><option value="">No category</option></select></label><label>Brand<input name="brand" placeholder="e.g. Aqualung, Scubapro"></label><label id="regulatorfield" hidden>Regulator connection<select name="regulator_connection"><option value="">Not specified</option><option value="DIN">DIN</option><option value="ETRIER">Étrier</option></select></label><label id="sizefield" hidden>Size<input name="size" placeholder="e.g. XS, M, L, XL"></label><div id="dynamicfields" class="form"></div><label>Maintenance responsible member<select name="responsible_member_id" id="responsiblemember"><option value="">Not assigned</option></select></label><label>Characteristic date<input name="characteristic_date" type="date"></label><label>Serial number<input name="serial_number"></label><label>Description<textarea name="description" rows="2"></textarea></label><label>Comment<input name="comment" required value="New item registered"></label><button>Add equipment</button><div class="notice" id="eqnotice"></div></form><hr style="border:0;border-top:1px solid var(--line);margin:17px 0"><h2 style="font-size:15px">Add category</h2><form id="catform" class="formrow" style="margin-top:9px"><label>Name<input name="name" required placeholder="e.g. Regulators"></label><button>Add</button></form><div class="formrow"><label>Configure category fields<select id="fieldcat"><option value="">Choose category…</option></select></label><button type="button" class="secondary" id="fieldconfig">Edit fields</button></div><div class="notice" id="catnotice"></div></aside></div></section>
-<section class="view" id="loans"><div class="layout"><article class="panel"><div class="head"><h2>Loan register</h2><select id="loanfilter" style="width:150px"><option value="open">Open loans</option><option value="all">All loans</option><option value="overdue">Overdue</option></select></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Member</th><th>Checked out</th><th>Due</th><th>Returned</th><th></th></tr></thead><tbody id="loanrows"></tbody></table></div></article><aside class="panel"><h2>Check out items</h2><form id="checkoutform" class="form" style="margin-top:12px"><label>Member<input id="membersearch" list="memberoptions" autocomplete="off" placeholder="Start typing a member name…" required><datalist id="memberoptions"></datalist><input type="hidden" name="member_id" id="memberselect"></label><label>Equipment category<select id="checkoutcategory"><option value="">All categories</option></select></label><label>Available items (select multiple)<div id="checkitems" class="checks"></div></label><label>Due date (optional)<input name="due_at" type="datetime-local"></label><label>Comment<input name="comment" required value="Equipment issued"></label><button type="button" id="reviewcheckout">Review selected items</button><div id="checkoutreview" class="notice"></div><button id="confirmcheckout" hidden>Confirm checkout</button><div id="loannotice" class="notice"></div></form></aside></div></section>
+<section class="view active" id="equipment"><div class="layout"><article class="panel"><div class="head"><div><h2>Equipment inventory</h2><span class="muted small">Search to inspect an item or record a TIV.</span></div><div class="tools"><input id="eqsearch" placeholder="Search…" style="width:160px"><select id="eqfilter" style="width:150px"><option value="">All statuses</option><option value="available">In stock</option><option value="checked_out">Borrowed</option><option value="in_revision">In revision</option><option value="needs_repair">Needs repair</option><option value="awaiting_review">Awaiting review</option></select><select id="eqcategory" style="width:145px"><option value="">All categories</option></select><select id="eqsize" style="width:110px"><option value="">All sizes</option></select><select id="eqsort" style="width:125px"><option value="asc">Name A–Z</option><option value="desc">Name Z–A</option></select></div></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Category</th><th>Borrowing</th><th>Condition</th><th>Latest TIV</th><th>Borrower</th><th></th></tr></thead><tbody id="eqrows"></tbody></table></div></article>
+<aside class="panel"><h2>Register equipment</h2><form id="eqform" class="form" style="margin-top:12px"><div class="form-section"><h3>Basic details</h3><div class="form"><label>Name<input name="name" id="eqname" required></label><label>Category<select name="category_id" id="catselect"><option value="">No category</option></select></label><label>Brand<input name="brand" placeholder="e.g. Aqualung, Scubapro"></label></div></div><div class="form-section"><h3>Category characteristics</h3><div class="form"><label id="regulatorfield" hidden>Regulator connection<select name="regulator_connection"><option value="">Not specified</option><option value="DIN">DIN</option><option value="ETRIER">Étrier</option></select></label><label id="sizefield" hidden>Size<input name="size" placeholder="e.g. XS, M, L, XL"></label><div id="dynamicfields" class="form"><span class="muted small">Choose a category to see its characteristics.</span></div></div></div><div class="form-section"><h3>Identification and maintenance</h3><div class="form"><label>Serial number<input name="serial_number"></label><label>Characteristic date<input name="characteristic_date" type="date"></label><label>Maintenance responsible member<select name="responsible_member_id" id="responsiblemember"><option value="">Not assigned</option></select></label></div></div><div class="form-section"><h3>Notes</h3><div class="form"><label>Description<textarea name="description" rows="2"></textarea></label><label>Comment<input name="comment" required value="New item registered"></label></div></div><button>Add equipment</button><div class="notice" id="eqnotice"></div></form><hr style="border:0;border-top:1px solid var(--line);margin:17px 0"><h2 style="font-size:15px">Add category</h2><form id="catform" class="formrow" style="margin-top:9px"><label>Name<input name="name" required placeholder="e.g. Regulators"></label><button>Add</button></form><div class="formrow"><label>Configure category fields<select id="fieldcat"><option value="">Choose category…</option></select></label><button type="button" class="secondary" id="fieldconfig">Edit fields</button></div><div class="notice" id="catnotice"></div></aside></div></section>
+<section class="view" id="loans"><div class="layout"><article class="panel"><div class="head"><h2>Loan register</h2><select id="loanfilter" style="width:150px"><option value="open">Open loans</option><option value="all">All loans</option><option value="overdue">Overdue</option></select></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Member</th><th>Checked out</th><th>Due</th><th>Returned</th><th></th></tr></thead><tbody id="loanrows"></tbody></table></div></article><aside class="panel"><h2>Check out items</h2><form id="checkoutform" class="form" style="margin-top:12px"><label>Member<input id="membersearch" list="memberoptions" autocomplete="off" placeholder="Start typing a member name…" required><datalist id="memberoptions"></datalist><input type="hidden" name="member_id" id="memberselect"></label><label>Equipment category<select id="checkoutcategory"><option value="">All categories</option></select></label><label>Available items (select multiple)<div id="checkitems" class="checks"></div></label><label>Due date (optional)<input name="due_at" type="date"></label><label>Comment<input name="comment" required value="Equipment issued"></label><button type="button" id="reviewcheckout">Review selected items</button><div id="checkoutreview" class="notice"></div><button id="confirmcheckout" hidden>Confirm checkout</button><div id="loannotice" class="notice"></div></form></aside></div></section>
 <section class="view" id="members"><div class="layout"><article class="panel"><div class="head"><h2>Member directory</h2><input id="msearch" placeholder="Search members…" style="max-width:190px"></div><div class="tablewrap"><table><thead><tr><th>Member</th><th>Level</th><th>Material team</th><th>TIV qualification</th><th>Status</th><th></th></tr></thead><tbody id="mrows"></tbody></table></div></article><aside class="panel"><h2>Add member</h2><form id="mform" class="form" style="margin-top:12px"><label>Full name<input name="full_name" id="mname" required></label><p class="muted small">Only the member name and diving qualification are stored. Contact details are not collected.</p><label>Diving level<select name="diving_level" required><option value="">Choose…</option>__LEVELS__</select></label><label class="check"><input type="checkbox" name="material" style="width:auto"> Material team member</label><label class="check"><input type="checkbox" name="tiv_qualified" style="width:auto"> Qualified TIV technician</label><button>Add member</button><div class="notice" id="mnotice"></div></form></aside></div></section>
 </main><div class="modal" id="modal"><div class="modalbox"><div class="head"><h2 id="modtitle">Equipment history</h2><button class="secondary" id="close">Close</button></div><div id="modbody"></div></div></div>
 <script>
-const levels=['N1','PN1','N2','PN2','N3','PN3','N4','PN4','E1','E2','E3','E4'];let eq=[],mem=[],loans=[],cats=[],catFields={},selectedCheckoutItems=new Set();const $=x=>document.getElementById(x);const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));const dt=x=>x?new Date(x).toLocaleString():'—';async function api(url,o={}){let r=await fetch(url,{...o,headers:{'Content-Type':'application/json',...(o.headers||{})}});if(!r.ok)throw Error(await r.text());return r.status===204?null:r.json()}function msg(id,t){$(id).textContent=t}async function getCategoryFields(id){if(!id)return [];if(!catFields[id])catFields[id]=await api('/api/categories/'+id+'/attributes');return catFields[id]}function renderAttributeFields(target,defs,values={}){$(target).innerHTML=defs.map(d=>{let v=values[d.field_key]??'';let input=d.field_type==='textarea'?`<textarea name="attr_${esc(d.field_key)}">${esc(v)}</textarea>`:d.field_type==='select'?`<select name="attr_${esc(d.field_key)}"><option value="">—</option>${(d.options||[]).map(o=>`<option ${String(v)===String(o)?'selected':''}>${esc(o)}</option>`).join('')}</select>`:d.field_type==='boolean'?`<input type="checkbox" name="attr_${esc(d.field_key)}" ${v===true?'checked':''} style="width:auto">`: `<input name="attr_${esc(d.field_key)}" type="${d.field_type==='number'?'number':d.field_type==='date'?'date':'text'}" value="${esc(v)}">`;return `<label>${esc(d.label)}${input}</label>`}).join('')}function readAttributes(form){let out={};form.querySelectorAll('[name^="attr_"]').forEach(el=>{let k=el.name.slice(5);out[k]=el.type==='checkbox'?el.checked:el.value||null});return out}
-function updateEquipmentFields(){let opt=$('catselect').selectedOptions[0],name=(opt?.textContent||'').toLowerCase();let isDetendeur=/détendeur|detendeur/.test(name),showConnection=/regulator/.test(name)&&!isDetendeur,isSized=/\b(bcds?|buoyancy|stabs?|gilets?|wetsuits?|wet suits?|drysuits?|dry suits?)\b/.test(name);$('regulatorfield').hidden=!showConnection;$('sizefield').hidden=!isSized;if(!showConnection)$('eqform').elements.regulator_connection.value='';if(!isSized)$('eqform').elements.size.value='';getCategoryFields($('catselect').value).then(d=>renderAttributeFields('dynamicfields',d)).catch(e=>msg('eqnotice',e.message))}function borrow(s){return s==='checked_out'?'<span class="badge warn">Borrowed</span>':s==='in_revision'?'<span class="badge bad">In revision</span>':['reformed','stolen','sold','recovered'].includes(s)?'<span class="badge bad">Not borrowable</span>':'<span class="badge good">In stock for borrowing</span>'}function cond(s){return s==='ready'?'<span class="badge good">Ready</span>':'<span class="badge bad">Needs repair</span>'}function tivBadge(s){return s?`<span class="badge ${s==='OK'?'good':'bad'}">${esc(s)}</span>`:'<span class="muted small">Not recorded</span>'}
+const levels=['N1','PN1','N2','PN2','N3','PN3','N4','PN4','E1','E2','E3','E4'];
+let eq=[],mem=[],loans=[],cats=[],catFields={},selectedCheckoutItems=new Set();
+const $=x=>document.getElementById(x);
+const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const dt=x=>x?new Date(x).toLocaleString():'—';
+const dateOnly=x=>x?new Date(`${x}T00:00:00`).toLocaleDateString():'—';
+const localDateKey=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
+async function api(url,o={}){
+  const r=await fetch(url,{...o,headers:{'Content-Type':'application/json',...(o.headers||{})}});
+  const text=await r.text();
+  let data=null;
+  if(text){
+    try{data=JSON.parse(text)}
+    catch{
+      if(!r.ok)throw Error(text);
+      throw Error(`Invalid server response (${r.status})`);
+    }
+  }
+  if(!r.ok)throw Error(data?.error||(typeof data==='string'?data:`Request failed (${r.status})`));
+  return r.status===204?null:data;
+}
+function msg(id,t){$(id).textContent=t}
+async function getCategoryFields(id){if(!id)return [];if(!catFields[id])catFields[id]=await api('/api/categories/'+id+'/attributes');return catFields[id]}
+function renderAttributeFields(target,defs,values={}){
+  const container=$(target);
+  if(!defs.length){container.innerHTML='<span class="muted small">No category-specific characteristics.</span>';return}
+  container.innerHTML=defs.map(d=>{
+    const v=values[d.field_key]??'';
+    if(d.field_key==='owner'&&d.field_type==='select'&&(d.options||[]).includes('Membre')){
+      return `<label>${esc(d.label)}<select name="attr_owner" data-owner-select><option value="">—</option>${d.options.map(o=>`<option value="${esc(o)}" ${String(v)===String(o)?'selected':''}>${esc(o)}</option>`).join('')}</select></label><label data-owner-member-field hidden>Member owner<select name="attr_owner_member_id" data-owner-member disabled><option value="">Choose a member…</option>${mem.map(m=>`<option value="${m.id}" ${values.owner_member_id===m.id?'selected':''}>${esc(m.full_name)}${m.active?'':' (inactive)'}</option>`).join('')}</select></label>`;
+    }
+    const input=d.field_type==='textarea'?`<textarea name="attr_${esc(d.field_key)}">${esc(v)}</textarea>`:d.field_type==='select'?`<select name="attr_${esc(d.field_key)}"><option value="">—</option>${(d.options||[]).map(o=>`<option value="${esc(o)}" ${String(v)===String(o)?'selected':''}>${esc(o)}</option>`).join('')}</select>`:d.field_type==='boolean'?`<input type="checkbox" name="attr_${esc(d.field_key)}" ${v===true?'checked':''} style="width:auto">`:`<input name="attr_${esc(d.field_key)}" type="${d.field_type==='number'?'number':d.field_type==='date'?'date':'text'}" value="${esc(v)}">`;
+    return `<label>${esc(d.label)}${input}</label>`;
+  }).join('');
+  const ownerSelect=container.querySelector('[data-owner-select]');
+  if(ownerSelect){
+    const ownerField=container.querySelector('[data-owner-member-field]');
+    const memberSelect=ownerField.querySelector('[data-owner-member]');
+    const updateOwnerField=()=>{const show=ownerSelect.value==='Membre';ownerField.hidden=!show;memberSelect.disabled=!show;memberSelect.required=show};
+    ownerSelect.addEventListener('change',updateOwnerField);
+    updateOwnerField();
+  }
+}
+function readAttributes(form){
+  const out={};
+  form.querySelectorAll('[name^="attr_"]').forEach(el=>{if(el.disabled)return;const k=el.name.slice(5);out[k]=el.type==='checkbox'?el.checked:el.value||null});
+  return out;
+}
+function updateEquipmentFields(){let opt=$('catselect').selectedOptions[0],name=(opt?.textContent||'').toLowerCase();let isDetendeur=/détendeur|detendeur/.test(name),showConnection=/regulator/.test(name)&&!isDetendeur,isSized=/\b(bcds?|buoyancy|stabs?|gilets?|wetsuits?|wet suits?|drysuits?|dry suits?)\b/.test(name);$('regulatorfield').hidden=!showConnection;$('sizefield').hidden=!isSized;if(!showConnection)$('eqform').elements.regulator_connection.value='';if(!isSized)$('eqform').elements.size.value='';getCategoryFields($('catselect').value).then(d=>renderAttributeFields('dynamicfields',d)).catch(e=>msg('eqnotice',e.message))}
+function borrow(s,tiv,postTiv,condition){if(s==='checked_out')return '<span class="badge warn">Borrowed</span>';if(s==='in_revision')return '<span class="badge bad">In revision</span>';if(condition==='needs_repair'||tiv==='NOK')return '<span class="badge bad">Needs repair</span>';if(tiv==='À réviser')return '<span class="badge warn">Awaiting review</span>';if(postTiv==='À requalifier')return '<span class="badge warn">Awaiting requalification</span>';return '<span class="badge good">In stock</span>'}
+function cond(s){return s==='ready'?'<span class="badge good">Ready</span>':'<span class="badge bad">Needs repair</span>'}
+function tivBadge(s){return s?`<span class="badge ${s==='OK'?'good':s==='À réviser'?'warn':'bad'}">${esc(s)}</span>`:'<span class="muted small">Not recorded</span>'}
 
 function renderEq(){
   let q=$('eqsearch').value.toLowerCase(),f=$('eqfilter').value;
   let a=eq.filter(x=>(x.name+' '+(x.brand||'')+' '+(x.size||'')+' '+(x.regulator_connection||'')+' '+(x.serial_number||'')+' '+(x.category_name||'')).toLowerCase().includes(q));if($('eqcategory').value)a=a.filter(x=>x.category_id===$('eqcategory').value);if($('eqsize').value)a=a.filter(x=>(x.size||'')===$('eqsize').value);a.sort((x,y)=>x.name.localeCompare(y.name,undefined,{sensitivity:'base'})*($('eqsort').value==='desc'?-1:1));
-  if(f==='needs_repair')a=a.filter(x=>x.condition_status===f);
+  if(f==='needs_repair')a=a.filter(x=>x.condition_status===f||x.tiv_status==='NOK');
+  else if(f==='available')a=a.filter(x=>x.status==='available'&&x.condition_status==='ready'&&(!x.tiv_status||x.tiv_status==='OK')&&(!x.post_tiv_status||x.post_tiv_status==='OK'));
+  else if(f==='awaiting_review')a=a.filter(x=>(x.tiv_status==='À réviser'||x.post_tiv_status==='À requalifier')&&x.status!=='in_revision');
   else if(f)a=a.filter(x=>x.status===f);
   $('eqrows').innerHTML=a.map(x=>`
     <tr>
@@ -170,16 +228,16 @@ function renderEq(){
         <div class="muted small">${esc(x.serial_number||'No serial')} · QR ${x.qr_uuid.slice(0,8)}</div>
       </td>
       <td>${esc(x.category_name||'—')}</td>
-      <td>${borrow(x.status)}</td>
+      <td>${borrow(x.status,x.tiv_status,x.post_tiv_status,x.condition_status)}</td>
       <td>${cond(x.condition_status)}</td>
       <td>${tivBadge(x.tiv_status)}</td>
-      <td>${esc(x.current_member_name||'—')}<div class="muted small">${x.due_at?'Due '+dt(x.due_at):''}</div></td>
+      <td>${esc(x.current_member_name||'—')}<div class="muted small">${x.due_at?'Due '+dateOnly(x.due_at):''}</div></td>
       <td style="white-space:nowrap">
         <button class="secondary" onclick="editEquipment('${x.id}')">Edit</button>
         <button class="secondary" onclick="inspectEquipment('${x.id}')">Inspect / TIV</button>
       </td>
     </tr>`).join('')||'<tr><td colspan="7" class="empty">No equipment found.</td></tr>';
-  let available=eq.filter(x=>x.status==='available'&&x.condition_status==='ready'&&(!x.tiv_status||x.tiv_status==='OK'));
+  let available=eq.filter(x=>x.status==='available'&&x.condition_status==='ready'&&(!x.tiv_status||x.tiv_status==='OK')&&(!x.post_tiv_status||x.post_tiv_status==='OK'));
   const availableIds=new Set(available.map(x=>x.id));
   selectedCheckoutItems=new Set([...selectedCheckoutItems].filter(id=>availableIds.has(id)));
   const category=$('checkoutcategory').value;
@@ -200,7 +258,7 @@ function renderMem(){
     </tr>`).join('')||'<tr><td colspan="6" class="empty">No members.</td></tr>';
 }
 
-function renderLoans(){let f=$('loanfilter').value,now=Date.now();let a=loans.filter(x=>f==='all'||(f==='open'&&!x.returned_at)||(f==='overdue'&&!x.returned_at&&x.due_at&&new Date(x.due_at).getTime()<now));$('loanrows').innerHTML=a.map(x=>`<tr><td>${esc(x.equipment_name)}<div class="muted small">Group ${x.loan_group_id.slice(0,8)}</div></td><td>${esc(x.member_name)}</td><td>${dt(x.checked_out_at)}</td><td>${dt(x.due_at)}${!x.returned_at&&x.due_at&&new Date(x.due_at)<new Date()?' <span class="badge bad">Overdue</span>':''}</td><td>${dt(x.returned_at)}</td><td>${x.returned_at?'':`<button onclick="returnItem('${x.id}')">Return</button>`}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">No loans found.</td></tr>'}
+function renderLoans(){const f=$('loanfilter').value,today=localDateKey();const overdue=x=>x.due_at&&x.due_at<today;const a=loans.filter(x=>f==='all'||(f==='open'&&!x.returned_at)||(f==='overdue'&&!x.returned_at&&overdue(x)));$('loanrows').innerHTML=a.map(x=>`<tr><td>${esc(x.equipment_name)}<div class="muted small">Group ${x.loan_group_id.slice(0,8)}</div></td><td>${esc(x.member_name)}</td><td>${dt(x.checked_out_at)}</td><td>${dateOnly(x.due_at)}${!x.returned_at&&overdue(x)?' <span class="badge bad">Overdue</span>':''}</td><td>${dt(x.returned_at)}</td><td>${x.returned_at?'':`<button onclick="returnItem('${x.id}')">Return</button>`}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">No loans found.</td></tr>'}
 
 async function refresh(){[eq,mem,loans,cats]=await Promise.all([api('/api/equipment'),api('/api/members'),api('/api/loans'),api('/api/categories')]);$('catselect').innerHTML='<option value="">No category</option>'+cats.map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join('');$('eqcategory').innerHTML='<option value="">All categories</option>'+cats.map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join('');$('checkoutcategory').innerHTML='<option value="">All categories</option>'+cats.map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join('');let sizes=[...new Set(eq.map(x=>x.size).filter(Boolean))].sort();$('eqsize').innerHTML='<option value="">All sizes</option>'+sizes.map(x=>`<option>${esc(x)}</option>`).join('');$('fieldcat').innerHTML='<option value="">Choose category…</option>'+cats.map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join('');$('responsiblemember').innerHTML='<option value="">Not assigned</option>'+mem.filter(x=>x.active).map(x=>`<option value="${x.id}">${esc(x.full_name)}</option>`).join('');$('memberoptions').innerHTML=mem.filter(x=>x.active).map(x=>`<option value="${esc(x.full_name)}"></option>`).join('');renderEq();renderMem();renderLoans();updateEquipmentFields()}
 
@@ -239,7 +297,7 @@ $('checkoutform').onsubmit=async e=>{
   if(!f.get('member_id')){msg('loannotice','Choose a member from the suggestions.');return}
   if(!ids.length){msg('loannotice','Select at least one item.');return}
   const due=f.get('due_at');
-  const p={member_id:f.get('member_id'),equipment_ids:ids,due_at:due?new Date(due).toISOString():null,comment:f.get('comment')};
+  const p={member_id:f.get('member_id'),equipment_ids:ids,due_at:due||null,comment:f.get('comment')};
   try{
     const r=await api('/api/loans',{method:'POST',body:JSON.stringify(p)});
     msg('loannotice',r.loans.length+' item(s) checked out. Group '+r.loan_group_id.slice(0,8));
@@ -257,7 +315,7 @@ window.returnItem=id=>{
   const loan=loans.find(x=>x.id===id);
   if(!loan)return alert('Open loan not found.');
   $('modtitle').textContent='Return '+loan.equipment_name;
-  $('modbody').innerHTML=`<form id="returnform" class="form"><p>Borrowed by <b>${esc(loan.member_name)}</b> since ${esc(dt(loan.checked_out_at))}.</p><label>Condition after return<select name="condition_status"><option value="ready">Ready to use</option><option value="needs_repair">Needs repair</option><option value="in_revision">In revision</option></select></label><label>Return comment (required)<textarea name="comment" rows="3" required>Returned; condition inspected.</textarea></label><div class="actions"><button>Confirm return</button><button type="button" class="secondary" onclick="closeModal()">Cancel</button></div><div class="notice" id="returnnotice"></div></form>`;
+  $('modbody').innerHTML=`<form id="returnform" class="form"><p>Borrowed by <b>${esc(loan.member_name)}</b> since ${esc(dt(loan.checked_out_at))}.</p><label>Condition after return<select name="condition_status"><option value="ready">Ready to use</option><option value="needs_repair">Needs repair</option></select></label><p class="muted small">Items needing attention remain unavailable until you explicitly start a revision.</p><label>Return comment (required)<textarea name="comment" rows="3" required>Returned; condition inspected.</textarea></label><div class="actions"><button>Confirm return</button><button type="button" class="secondary" onclick="closeModal()">Cancel</button></div><div class="notice" id="returnnotice"></div></form>`;
   $('modal').classList.add('open');
   $('returnform').onsubmit=async e=>{
     e.preventDefault();
@@ -266,13 +324,18 @@ window.returnItem=id=>{
     catch(err){msg('returnnotice',err.message)}
   };
 };
-window.detail=async id=>{try{let [x,events]=await Promise.all([api('/api/equipment/'+id),api('/api/equipment/'+id+'/history')]);$('modtitle').textContent=x.name+' — history';$('modbody').innerHTML=`<p>${borrow(x.status)} ${cond(x.condition_status)}</p><p class="muted small">Brand ${esc(x.brand||'—')} · ${esc(x.regulator_connection==='ETRIER'?'Étrier':x.regulator_connection||'Connection n/a')} · Size ${esc(x.size||'—')}<br>Serial ${esc(x.serial_number||'—')} · QR DCM:${esc(x.qr_uuid)}</p><div class="form"><label>Condition<select id="newcond"><option value="ready" ${x.condition_status==='ready'?'selected':''}>Ready to use</option><option value="needs_repair" ${x.condition_status==='needs_repair'?'selected':''}>Needs repair</option><option value="in_revision" ${x.condition_status==='in_revision'?'selected':''}>In revision</option></select></label><label>Comment (required)<textarea id="condcomment" rows="2" placeholder="Describe inspection, damage or repair"></textarea></label><button id="savecond">Save condition and comment</button><label>Equipment status<select id="newstatus"><option value="available">In stock for borrowing</option><option value="in_revision">In revision</option><option value="reformed">Reformed</option><option value="stolen">Stolen</option><option value="sold">Sold</option><option value="recovered">Recovered</option></select></label><label>Status change comment<input id="statuscomment" value="Status updated"></label><button type="button" class="secondary" id="savestatus">Update status</button></div><hr style="border:0;border-top:1px solid var(--line);margin:16px 0"><h3>Event timeline</h3>${events.map(v=>`<div class="event"><b>${esc(v.event_type.replaceAll('_',' '))}</b><span class="muted small">${dt(v.occurred_at)}</span><div>${esc(v.comment)}</div></div>`).join('')||'<p class="muted">No history yet.</p>'}`;$('modal').classList.add('open');$('newstatus').value=x.status==='checked_out'?'available':x.status;$('savestatus').onclick=async()=>{try{await api('/api/equipment/'+id+'/status',{method:'PATCH',body:JSON.stringify({status:$('newstatus').value,comment:$('statuscomment').value})});await refresh();await detail(id)}catch(e){alert(e.message)}};$('savecond').onclick=async()=>{try{await api('/api/equipment/'+id+'/condition',{method:'PATCH',body:JSON.stringify({condition_status:$('newcond').value,comment:$('condcomment').value})});await refresh();await detail(id)}catch(e){alert(e.message)}}}catch(e){alert(e.message)}};
 window.inspectEquipment=async id=>{
   try{
     const [x,events,tiv]=await Promise.all([api('/api/equipment/'+id),api('/api/equipment/'+id+'/history'),api('/api/equipment/'+id+'/tiv')]);
     const defs=x.category_id?await getCategoryFields(x.category_id):[];
     const fieldLabels=Object.fromEntries(defs.map(d=>[d.field_key,d.label]));
-    const attributes=Object.entries(x.attributes||{}).map(([key,value])=>`<div><b>${esc(fieldLabels[key]||key)}:</b> ${esc(value??'—')}</div>`).join('')||'<span class="muted">No additional characteristics.</span>';
+    const attributes=Object.entries(x.attributes||{}).filter(([key])=>key!=='owner_member_id').map(([key,value])=>{
+      if(key==='owner'&&value==='Membre'){
+        const owner=mem.find(m=>m.id===x.attributes.owner_member_id);
+        return `<div><b>${esc(fieldLabels[key]||key)}:</b> ${esc(owner?.full_name||'Membre non trouvé')}</div>`;
+      }
+      return `<div><b>${esc(fieldLabels[key]||key)}:</b> ${esc(value??'—')}</div>`;
+    }).join('')||'<span class="muted">No additional characteristics.</span>';
     const categoryName=x.category_name||'';
     const isRegulator=/détendeur|detendeur|regulator/i.test(categoryName);
     const isCylinder=/bouteille|cylinder/i.test(categoryName);
@@ -311,16 +374,20 @@ window.inspectEquipment=async id=>{
       octo_hook:'Crochet octopus présent',functional_dumps:'Purges fonctionnelles',fen_stop_functional:'FEN STOP fonctionnel',
       marking_ok:'Marquage OK',general_condition:'État général',holds_pressure_30min:'Tient la pression 30 min'
     };
-    const availableBlocked=x.tiv_status&&x.tiv_status!=='OK';
-    const statusForm=x.status==='checked_out'
-      ? '<p class="muted">Return this item before changing its equipment status.</p>'
-      : `<form id="statusform" class="form"><label>New equipment status<select name="status"><option value="available" ${x.status==='available'?'selected':''} ${availableBlocked?'disabled':''}>In stock for borrowing</option><option value="in_revision" ${x.status==='in_revision'?'selected':''}>In revision</option><option value="reformed" ${x.status==='reformed'?'selected':''}>Reformed</option><option value="stolen" ${x.status==='stolen'?'selected':''}>Stolen</option><option value="sold" ${x.status==='sold'?'selected':''}>Sold</option><option value="recovered" ${x.status==='recovered'?'selected':''}>Recovered</option></select></label>${availableBlocked?'<p class="muted small">A TIV status other than OK prevents the item from being marked available.</p>':''}<label>Reason (required, recorded in event history)<textarea name="comment" rows="2" required maxlength="2000" placeholder="Describe what happened or why the status changed"></textarea></label><button>Save status and event</button><div class="notice" id="statusnotice"></div></form>`;
     $('modtitle').textContent=x.name+' — item details';
-    $('modbody').innerHTML=`
-      <p>${borrow(x.status)} ${cond(x.condition_status)} ${x.tiv_status?`<span class="badge ${x.tiv_status==='OK'?'good':'bad'}">Latest TIV: ${esc(x.tiv_status)}</span>`:''}</p>
+    const revisionForm=x.status==='checked_out'
+        ? '<p class="muted">Return this item before starting or completing a revision.</p>'
+        : x.status==='in_revision'
+          ? `<form id="completerevisionform" class="form"><p>Completing revision marks the condition ready, returns the item to stock, and adds a new TIV status-change entry without altering earlier TIV history.</p><label>Revision work completed (required, recorded in event history)<textarea name="comment" rows="2" required maxlength="2000" placeholder="Describe the inspection or repair completed"></textarea></label><button>Complete revision and return to stock</button><div class="notice" id="revisionnotice"></div></form>`
+          : `<form id="startrevisionform" class="form"><p>Starting revision moves the item out of stock. The existing TIV entry stays in history until a new status-change entry is recorded on completion.</p><label>Reason for revision (required, recorded in event history)<textarea name="comment" rows="2" required maxlength="2000" placeholder="Describe why this item needs revision"></textarea></label><button>Start revision</button><div class="notice" id="revisionnotice"></div></form>`;
+      const conditionForm=x.status==='checked_out'
+        ? '<p class="muted">Return this item before changing its physical condition.</p>'
+        : `<form id="conditionform" class="form"><label>Physical condition<select name="condition_status"><option value="ready" ${x.condition_status==='ready'?'selected':''}>Ready to use</option><option value="needs_repair" ${x.condition_status==='needs_repair'?'selected':''}>Needs repair</option></select></label><p class="muted small">Use the revision action to take the item out of stock while work is in progress.</p><label>Condition change (required, recorded in event history)<textarea name="comment" rows="2" required maxlength="2000" placeholder="Describe the condition or repair"></textarea></label><button>Save condition and event</button><div class="notice" id="conditionnotice"></div></form>`;
+      $('modbody').innerHTML=`
+      <p>${borrow(x.status,x.tiv_status,x.post_tiv_status,x.condition_status)} ${cond(x.condition_status)} ${x.tiv_status?`<span class="badge ${x.tiv_status==='OK'?'good':x.tiv_status==='À réviser'?'warn':'bad'}">Latest TIV: ${esc(x.tiv_status)}</span>`:''} ${x.post_tiv_status&&x.post_tiv_status!=='OK'?`<span class="badge warn">${esc(x.post_tiv_status)}</span>`:''}</p>
       <div class="layout">
         <section><h3>Equipment information</h3>
-          <p><b>Category:</b> ${esc(x.category_name||'—')}<br><b>Brand:</b> ${esc(x.brand||'—')}${connectionInfo}<br><b>Size:</b> ${esc(x.size||'—')}<br><b>Serial number:</b> ${esc(x.serial_number||'—')}<br><b>QR UUID:</b> ${esc(x.qr_uuid)}<br><b>Borrowing status:</b> ${esc(x.status)}<br><b>Condition:</b> ${esc(x.condition_status)}<br><b>Characteristic date:</b> ${esc(x.characteristic_date||'—')}<br><b>Responsible member:</b> ${esc(mem.find(m=>m.id===x.responsible_member_id)?.full_name||'—')}<br><b>Current borrower:</b> ${esc(x.current_member_name||'—')}<br><b>Checked out:</b> ${esc(x.current_checked_out_at?dt(x.current_checked_out_at):'—')}<br><b>Due:</b> ${esc(x.due_at?dt(x.due_at):'—')}<br><b>Registered:</b> ${esc(dt(x.created_at))}<br><b>Last updated:</b> ${esc(dt(x.updated_at))}<br><b>Description:</b> ${esc(x.description||'—')}</p>
+          <p><b>Category:</b> ${esc(x.category_name||'—')}<br><b>Brand:</b> ${esc(x.brand||'—')}${connectionInfo}<br><b>Size:</b> ${esc(x.size||'—')}<br><b>Serial number:</b> ${esc(x.serial_number||'—')}<br><b>QR UUID:</b> ${esc(x.qr_uuid)}<br><b>Physical condition:</b> ${esc(x.condition_status==='ready'?'Ready':'Needs repair')}<br><b>Characteristic date:</b> ${esc(x.characteristic_date||'—')}<br><b>Responsible member:</b> ${esc(mem.find(m=>m.id===x.responsible_member_id)?.full_name||'—')}<br><b>Current borrower:</b> ${esc(x.current_member_name||'—')}<br><b>Checked out:</b> ${esc(x.current_checked_out_at?dt(x.current_checked_out_at):'—')}<br><b>Due:</b> ${esc(dateOnly(x.due_at))}<br><b>Registered:</b> ${esc(dt(x.created_at))}<br><b>Last updated:</b> ${esc(dt(x.updated_at))}<br><b>Description:</b> ${esc(x.description||'—')}</p>
           <h4>Other characteristics</h4><div>${attributes}</div>
           <p><button class="secondary" onclick="editEquipment('${x.id}')">Edit item</button></p>
         </section>
@@ -333,22 +400,38 @@ window.inspectEquipment=async id=>{
             <label>Statut après TIV<select name="status_after_tiv" required><option value="OK">OK</option><option value="NOK">NOK</option><option value="À réviser">À réviser</option></select></label>
             <button>Save TIV moment</button><div class="notice" id="tivnotice"></div>
           </form>
-          <div class="tablewrap"><table><thead><tr><th>Date / status</th><th>Inspection fields</th><th>Comments</th></tr></thead><tbody>
-          ${tiv.map(t=>`<tr><td>${esc(t.inspection_date)}<br>${tivBadge(t.status_after_tiv)}</td><td>${Object.entries(tivFieldLabels).filter(([key])=>t[key]!==null&&t[key]!==undefined&&t[key]!=='').map(([key,label])=>`<div><b>${esc(label)}:</b> ${esc(typeof t[key]==='boolean'?(t[key]?'Oui':'Non'):t[key])}</div>`).join('')||'—'}</td><td>${esc(t.comments||'—')}</td></tr>`).join('')||'<tr><td colspan="3" class="empty">No TIV moments recorded.</td></tr>'}
+          <div class="tablewrap"><table><thead><tr><th>Date / event / status</th><th>Inspection fields</th><th>Comments</th></tr></thead><tbody>
+          ${tiv.map(t=>`<tr><td>${esc(t.inspection_date)}<br><span class="muted small">${t.entry_type==='status_change'?'Status change':'TIV inspection'}</span><br>${tivBadge(t.status_after_tiv)}</td><td>${Object.entries(tivFieldLabels).filter(([key])=>t[key]!==null&&t[key]!==undefined&&t[key]!=='').map(([key,label])=>`<div><b>${esc(label)}:</b> ${esc(typeof t[key]==='boolean'?(t[key]?'Oui':'Non'):t[key])}</div>`).join('')||'—'}</td><td>${esc(t.comments||'—')}</td></tr>`).join('')||'<tr><td colspan="3" class="empty">No TIV moments recorded.</td></tr>'}
           </tbody></table></div>
         </section>
       </div>
-      <hr style="border:0;border-top:1px solid var(--line);margin:16px 0"><h3>Change equipment status</h3>
-      ${statusForm}
+      <hr style="border:0;border-top:1px solid var(--line);margin:16px 0"><h3>Revision workflow</h3>
+      ${revisionForm}
+      <h3>Physical condition history</h3>
+      ${conditionForm}
       <h3>Equipment event history</h3>
       ${events.map(v=>`<div class="event"><b>${esc(v.event_type.replaceAll('_',' '))}</b><span class="muted small">${dt(v.occurred_at)}</span><div>${esc(v.comment)}</div></div>`).join('')||'<p class="muted">No history yet.</p>'}`;
     $('modal').classList.add('open');
-    const statusFormElement=$('statusform');
-    if(statusFormElement)statusFormElement.onsubmit=async e=>{
+    const startRevisionForm=$('startrevisionform');
+    if(startRevisionForm)startRevisionForm.onsubmit=async e=>{
       e.preventDefault();
       const form=new FormData(e.target);
-      try{await api('/api/equipment/'+id+'/status',{method:'PATCH',body:JSON.stringify({status:form.get('status'),comment:form.get('comment')})});await refresh();await inspectEquipment(id)}
-      catch(err){msg('statusnotice',err.message)}
+      try{await api('/api/equipment/'+id+'/revision/start',{method:'POST',body:JSON.stringify({comment:form.get('comment')})});await refresh();await inspectEquipment(id)}
+      catch(err){msg('revisionnotice',err.message)}
+    };
+    const completeRevisionForm=$('completerevisionform');
+    if(completeRevisionForm)completeRevisionForm.onsubmit=async e=>{
+      e.preventDefault();
+      const form=new FormData(e.target);
+      try{await api('/api/equipment/'+id+'/revision/complete',{method:'POST',body:JSON.stringify({comment:form.get('comment')})});await refresh();await inspectEquipment(id)}
+      catch(err){msg('revisionnotice',err.message)}
+    };
+    const conditionFormElement=$('conditionform');
+    if(conditionFormElement)conditionFormElement.onsubmit=async e=>{
+      e.preventDefault();
+      const form=new FormData(e.target);
+      try{await api('/api/equipment/'+id+'/condition',{method:'PATCH',body:JSON.stringify({condition_status:form.get('condition_status'),comment:form.get('comment')})});await refresh();await inspectEquipment(id)}
+      catch(err){msg('conditionnotice',err.message)}
     };
     $('tivform').onsubmit=async e=>{
       e.preventDefault();
@@ -377,24 +460,34 @@ window.editEquipment=async id=>{
   $('modtitle').textContent='Edit equipment';
   $('modbody').innerHTML=`
     <form id="eqeditform" class="form">
-      <label>Name<input name="name" required maxlength="160" value="${esc(x.name)}"></label>
-      <label>Category<select name="category_id" id="editcatselect">
-        <option value="">No category</option>
-        ${cats.map(c=>`<option value="${c.id}" ${x.category_id===c.id?'selected':''}>${esc(c.name)}</option>`).join('')}
-      </select></label>
-      <label>Brand<input name="brand" maxlength="120" value="${esc(x.brand||'')}"></label>
-      <label id="editregulatorfield" hidden>Regulator connection
-        <select name="regulator_connection">
-          <option value="">Not specified</option>
-          <option value="DIN" ${x.regulator_connection==='DIN'?'selected':''}>DIN</option>
-          <option value="ETRIER" ${x.regulator_connection==='ETRIER'?'selected':''}>Étrier</option>
-        </select>
-      </label>
-      <label id="editsizefield" hidden>Size<input name="size" maxlength="40" value="${esc(x.size||'')}"></label><div id="editdynamicfields" class="form"></div><label>Maintenance responsible member<select name="responsible_member_id"><option value="">Not assigned</option>${mem.map(m=>`<option value="${m.id}" ${x.responsible_member_id===m.id?'selected':''}>${esc(m.full_name)}</option>`).join('')}</select></label><label>Characteristic date<input name="characteristic_date" type="date" value="${esc(x.characteristic_date||'')}"></label>
-      <label>Serial number<input name="serial_number" value="${esc(x.serial_number||'')}"></label>
-      <label>Description<textarea name="description" rows="2">${esc(x.description||'')}</textarea></label>
-      <label>Comment (required, recorded in history)
-        <input name="comment" required value="Details updated" maxlength="2000"></label>
+      <div class="form-section"><h3>Basic details</h3><div class="form">
+        <label>Name<input name="name" required maxlength="160" value="${esc(x.name)}"></label>
+        <label>Category<select name="category_id" id="editcatselect">
+          <option value="">No category</option>
+          ${cats.map(c=>`<option value="${c.id}" ${x.category_id===c.id?'selected':''}>${esc(c.name)}</option>`).join('')}
+        </select></label>
+        <label>Brand<input name="brand" maxlength="120" value="${esc(x.brand||'')}"></label>
+      </div></div>
+      <div class="form-section"><h3>Category characteristics</h3><div class="form">
+        <label id="editregulatorfield" hidden>Regulator connection
+          <select name="regulator_connection">
+            <option value="">Not specified</option>
+            <option value="DIN" ${x.regulator_connection==='DIN'?'selected':''}>DIN</option>
+            <option value="ETRIER" ${x.regulator_connection==='ETRIER'?'selected':''}>Étrier</option>
+          </select>
+        </label>
+        <label id="editsizefield" hidden>Size<input name="size" maxlength="40" value="${esc(x.size||'')}"></label>
+        <div id="editdynamicfields" class="form"><span class="muted small">Loading characteristics…</span></div>
+      </div></div>
+      <div class="form-section"><h3>Identification and maintenance</h3><div class="form">
+        <label>Serial number<input name="serial_number" value="${esc(x.serial_number||'')}"></label>
+        <label>Characteristic date<input name="characteristic_date" type="date" value="${esc(x.characteristic_date||'')}"></label>
+        <label>Maintenance responsible member<select name="responsible_member_id"><option value="">Not assigned</option>${mem.map(m=>`<option value="${m.id}" ${x.responsible_member_id===m.id?'selected':''}>${esc(m.full_name)}</option>`).join('')}</select></label>
+      </div></div>
+      <div class="form-section"><h3>Notes</h3><div class="form">
+        <label>Description<textarea name="description" rows="2">${esc(x.description||'')}</textarea></label>
+        <label>Comment (required, recorded in history)<input name="comment" required value="Details updated" maxlength="2000"></label>
+      </div></div>
       <div class="actions">
         <button>Save changes</button>
         <button type="button" class="secondary" onclick="closeModal()">Cancel</button>
@@ -463,7 +556,7 @@ window.editMember=async id=>{
 
 refresh().catch(e=>alert('Unable to load application: '+e.message));
 </script></body></html>"###;
- let html=html.replace("__MEMBERS__",&members.to_string()).replace("__READY__",&ready.to_string()).replace("__LOANS__",&loans.to_string()).replace("__REPAIR__",&repair.to_string()).replace("__EQ__",&eq.to_string()).replace("__REGULATORS__",&regulators.to_string()).replace("__STABS__",&stabs.to_string()).replace("__CYLINDERS__",&cylinders.to_string()).replace("__OTHER_EQ__",&other_equipment.to_string()).replace("__LEVELS__",&levels);
+ let html=html.replace("__MEMBERS__",&members.to_string()).replace("__READY__",&ready.to_string()).replace("__LOANS__",&loans.to_string()).replace("__REPAIR__",&repair.to_string()).replace("__EQ__",&eq.to_string()).replace("__CATEGORY_STATS__",&category_stats).replace("__LEVELS__",&levels);
  Ok(Html(html))
 }
 
@@ -490,7 +583,7 @@ pub async fn create_tiv_inspection(State(s):State<AppState>,Path(id):Path<Uuid>,
     let on_loan:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM loans WHERE equipment_id=$1 AND returned_at IS NULL)").bind(id).fetch_one(&mut *tx).await?;
     if on_loan{return Err(AppError::Conflict("TIV cannot be recorded while the equipment is checked out".into()))}
     let row=insert_tiv_inspection(&mut tx,id,i,family).await?;
-    update_equipment_tiv_availability(&mut tx,id).await?;
+    update_equipment_tiv_condition(&mut tx,id,&row.status_after_tiv).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED,Json(row)))
 }
@@ -535,8 +628,13 @@ async fn insert_tiv_inspection(tx:&mut sqlx::Transaction<'_,sqlx::Postgres>,equi
     Ok(sqlx::query_as::<_,TivInspection>(&format!("{TIV_SELECT} WHERE i.id=$1")).bind(inspection_id).fetch_one(&mut **tx).await?)
 }
 
-async fn update_equipment_tiv_availability(tx:&mut sqlx::Transaction<'_,sqlx::Postgres>,id:Uuid)->Result<(),AppError>{
-    sqlx::query("UPDATE equipment SET status=CASE WHEN (SELECT t.status_after_tiv FROM latest_equipment_tiv t WHERE t.equipment_id=equipment.id)<>'OK' THEN CASE WHEN status='available' THEN 'in_revision' ELSE status END WHEN status='in_revision' AND condition_status='ready' AND NOT EXISTS(SELECT 1 FROM loans WHERE equipment_id=equipment.id AND returned_at IS NULL) THEN 'available' ELSE status END,updated_at=now() WHERE equipment.id=$1").bind(id).execute(&mut **tx).await?;
+async fn update_equipment_tiv_condition(tx:&mut sqlx::Transaction<'_,sqlx::Postgres>,id:Uuid,status_after_tiv:&str)->Result<(),AppError>{
+    let (old_condition,status):(String,String)=sqlx::query_as("SELECT condition_status,status FROM equipment WHERE id=$1 FOR UPDATE").bind(id).fetch_one(&mut **tx).await?;
+    let Some(new_condition)=condition_after_tiv(status_after_tiv).filter(|condition|*condition!=old_condition.as_str()) else { return Ok(()); };
+    sqlx::query("UPDATE equipment SET condition_status=$1,updated_at=now() WHERE id=$2").bind(new_condition).bind(id).execute(&mut **tx).await?;
+    let from_state=serde_json::json!({"condition_status":&old_condition,"status":&status});
+    let to_state=serde_json::json!({"condition_status":new_condition,"status":&status});
+    sqlx::query("INSERT INTO equipment_events(equipment_id,event_type,from_state,to_state,comment) VALUES($1,'maintenance_reported',$2,$3,'Condition set to needs repair after NOK TIV inspection')").bind(id).bind(from_state).bind(to_state).execute(&mut **tx).await?;
     Ok(())
 }
 
@@ -572,11 +670,75 @@ fn validate_tiv_details(i:&NewTivInspection,family:TivFamily)->Result<(),AppErro
     }
     Ok(())
 }
-fn tiv_status_allows_availability(status:Option<&str>)->bool{
+fn tiv_status_allows_availability(status:Option<&str>,post_tiv_status:Option<&str>)->bool{
     status.map_or(true,|value|value=="OK")
+        && post_tiv_status.map_or(true,|value|value=="OK")
+}
+fn condition_after_tiv(status:&str)->Option<&'static str>{
+    (status=="NOK").then_some("needs_repair")
 }
 
-pub async fn change_condition(State(s):State<AppState>,Path(id):Path<Uuid>,Json(i):Json<ConditionRequest>)->Result<Json<Equipment>,AppError>{check_comment(&i.comment)?;if !["ready","needs_repair","in_revision"].contains(&i.condition_status.as_str()){return Err(AppError::BadRequest("condition_status must be ready, needs_repair or in_revision".into()))}let mut tx=s.db.begin().await?;let old:Option<String>=sqlx::query_scalar("SELECT condition_status FROM equipment WHERE id=$1 FOR UPDATE").bind(id).fetch_optional(&mut *tx).await?;let old=old.ok_or(AppError::NotFound)?;let typ=if i.condition_status=="ready"{"maintenance_completed"}else{"maintenance_reported"};sqlx::query("UPDATE equipment SET condition_status=$1,status=CASE WHEN $1='in_revision' THEN 'in_revision' WHEN status='in_revision' AND $1='ready' AND COALESCE((SELECT t.status_after_tiv FROM equipment_tiv_inspections t WHERE t.equipment_id=equipment.id ORDER BY t.inspection_date DESC,t.created_at DESC,t.id DESC LIMIT 1),'OK')='OK' THEN 'available' ELSE status END,updated_at=now() WHERE id=$2").bind(&i.condition_status).bind(id).execute(&mut *tx).await?;sqlx::query("INSERT INTO equipment_events(equipment_id,event_type,from_state,to_state,comment) VALUES($1,$2,jsonb_build_object('condition_status',$3),jsonb_build_object('condition_status',$4),$5)").bind(id).bind(typ).bind(old).bind(&i.condition_status).bind(i.comment.trim()).execute(&mut *tx).await?;tx.commit().await?;Ok(Json(sqlx::query_as::<_,Equipment>(&format!("{EQ_SELECT} WHERE e.id=$1")).bind(id).fetch_one(&s.db).await?))}
+pub async fn change_condition(
+    State(s): State<AppState>,
+    Path(id): Path<Uuid>,
+    Json(i): Json<ConditionRequest>,
+) -> Result<Json<Equipment>, AppError> {
+    check_comment(&i.comment)?;
+    if !["ready", "needs_repair"].contains(&i.condition_status.as_str()) {
+        return Err(AppError::BadRequest(
+            "condition_status must be ready or needs_repair".into(),
+        ));
+    }
+
+    let mut tx = s.db.begin().await?;
+    let old: Option<(String, String)> = sqlx::query_as(
+        "SELECT condition_status,status FROM equipment WHERE id=$1 FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let (old_condition, old_status) = old.ok_or(AppError::NotFound)?;
+    let on_loan: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM loans WHERE equipment_id=$1 AND returned_at IS NULL)",
+    )
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if on_loan {
+        return Err(AppError::Conflict(
+            "Equipment is currently checked out".into(),
+        ));
+    }
+
+    let event_type = if i.condition_status == "ready" {
+        "condition_marked_ready"
+    } else {
+        "maintenance_reported"
+    };
+    sqlx::query("UPDATE equipment SET condition_status=$1,updated_at=now() WHERE id=$2")
+        .bind(&i.condition_status).bind(id).execute(&mut *tx).await?;
+    let from_state=serde_json::json!({"condition_status":&old_condition,"status":&old_status});
+    let to_state=serde_json::json!({"condition_status":&i.condition_status,"status":&old_status});
+    sqlx::query(
+        "INSERT INTO equipment_events(equipment_id,event_type,from_state,to_state,comment) \
+         VALUES($1,$2,$3,$4,$5)",
+    )
+    .bind(id)
+    .bind(event_type)
+    .bind(from_state)
+    .bind(to_state)
+    .bind(i.comment.trim())
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    Ok(Json(
+        sqlx::query_as::<_, Equipment>(&format!("{EQ_SELECT} WHERE e.id=$1"))
+            .bind(id)
+            .fetch_one(&s.db)
+            .await?,
+    ))
+}
 pub async fn list_members(State(s):State<AppState>)->Result<Json<Vec<Member>>,AppError>{Ok(Json(sqlx::query_as::<_,Member>("SELECT id,full_name,diving_level,active,material,tiv_qualified,created_at FROM members ORDER BY full_name").fetch_all(&s.db).await?))}
 pub async fn create_member(State(s):State<AppState>,Json(i):Json<NewMember>)->Result<(StatusCode,Json<Member>),AppError>{i.validate().map_err(|e|AppError::BadRequest(e.to_string()))?;if !LEVELS.contains(&i.diving_level.as_str()){return Err(AppError::BadRequest("Invalid diving_level".into()))}let row=sqlx::query_as::<_,Member>("INSERT INTO members(full_name,diving_level,material,tiv_qualified) VALUES($1,$2,$3,$4) RETURNING id,full_name,diving_level,active,material,tiv_qualified,created_at").bind(i.full_name.trim()).bind(i.diving_level).bind(i.material).bind(i.tiv_qualified).fetch_one(&s.db).await?;Ok((StatusCode::CREATED,Json(row)))}
 pub async fn update_member(
@@ -625,8 +787,177 @@ pub async fn update_member(
     ))
 }
 pub async fn list_loans(State(s):State<AppState>)->Result<Json<Vec<Loan>>,AppError>{Ok(Json(sqlx::query_as::<_,Loan>(&format!("{LOAN_SELECT} ORDER BY l.checked_out_at DESC")).fetch_all(&s.db).await?))}
-pub async fn checkout(State(s):State<AppState>,Json(i):Json<CheckoutRequest>)->Result<(StatusCode,Json<serde_json::Value>),AppError>{let mut ids=i.equipment_ids.unwrap_or_default();if let Some(id)=i.equipment_id{ids.push(id)}ids.sort();ids.dedup();if ids.is_empty(){return Err(AppError::BadRequest("Select at least one equipment item".into()))}if ids.len()>50{return Err(AppError::BadRequest("A checkout can contain at most 50 items".into()))}let comment=i.comment.as_deref().or(i.notes.as_deref()).unwrap_or("Equipment checked out");check_comment(comment)?;let mut tx=s.db.begin().await?;let active:Option<bool>=sqlx::query_scalar("SELECT active FROM members WHERE id=$1").bind(i.member_id).fetch_optional(&mut *tx).await?;if active!=Some(true){return Err(AppError::BadRequest("Member does not exist or is inactive".into()))}let group=Uuid::new_v4();let mut ids_created=Vec::new();for eid in ids{let state:Option<(String,String,Option<String>)>=sqlx::query_as("SELECT e.status,e.condition_status,(SELECT t.status_after_tiv FROM equipment_tiv_inspections t WHERE t.equipment_id=e.id ORDER BY t.inspection_date DESC,t.created_at DESC,t.id DESC LIMIT 1) FROM equipment e WHERE e.id=$1 FOR UPDATE").bind(eid).fetch_optional(&mut *tx).await?;let (borrow,condition,tiv_status)=state.ok_or(AppError::NotFound)?;if borrow!="available"{return Err(AppError::Conflict(format!("Equipment {eid} is not available")))}if condition!="ready"{return Err(AppError::Conflict(format!("Equipment {eid} needs repair and cannot be borrowed")))}if !tiv_status_allows_availability(tiv_status.as_deref()){return Err(AppError::Conflict(format!("Equipment {eid} is not borrowable: its latest TIV status is not OK")))}let lid:Uuid=sqlx::query_scalar("INSERT INTO loans(loan_group_id,equipment_id,member_id,due_at,notes) VALUES($1,$2,$3,$4,$5) RETURNING id").bind(group).bind(eid).bind(i.member_id).bind(i.due_at).bind(i.notes.as_deref()).fetch_one(&mut *tx).await?;sqlx::query("UPDATE equipment SET status='checked_out',updated_at=now() WHERE id=$1").bind(eid).execute(&mut *tx).await?;sqlx::query("INSERT INTO equipment_events(equipment_id,loan_id,event_type,from_state,to_state,comment) VALUES($1,$2,'checked_out',jsonb_build_object('status','available'),jsonb_build_object('status','checked_out','member_id',$3),$4)").bind(eid).bind(lid).bind(i.member_id).bind(comment.trim()).execute(&mut *tx).await?;ids_created.push(lid)}tx.commit().await?;let mut result=Vec::new();for lid in ids_created{result.push(sqlx::query_as::<_,Loan>(&format!("{LOAN_SELECT} WHERE l.id=$1")).bind(lid).fetch_one(&s.db).await?)}Ok((StatusCode::CREATED,Json(serde_json::json!({"loan_group_id":group,"loans":result}))))}
-pub async fn return_equipment(State(s):State<AppState>,Path(id):Path<Uuid>,body:Option<Json<ReturnRequest>>)->Result<Json<Loan>,AppError>{let i=body.map(|Json(v)|v).unwrap_or_default();let comment=i.comment.as_deref().unwrap_or("Returned; condition retained pending inspection");check_comment(comment)?;if let Some(c)=&i.condition_status{if !["ready","needs_repair","in_revision"].contains(&c.as_str()){return Err(AppError::BadRequest("condition_status must be ready, needs_repair or in_revision".into()))}}let mut tx=s.db.begin().await?;let row:Option<(Uuid,String)>=sqlx::query_as("SELECT l.equipment_id,e.condition_status FROM loans l JOIN equipment e ON e.id=l.equipment_id WHERE l.id=$1 AND l.returned_at IS NULL FOR UPDATE OF l,e").bind(id).fetch_optional(&mut *tx).await?;let (eid,old)=row.ok_or(AppError::NotFound)?;let new=i.condition_status.as_deref().unwrap_or(&old);sqlx::query("UPDATE loans SET returned_at=now() WHERE id=$1").bind(id).execute(&mut *tx).await?;sqlx::query("UPDATE equipment SET status=CASE WHEN $1='in_revision' OR COALESCE((SELECT t.status_after_tiv FROM equipment_tiv_inspections t WHERE t.equipment_id=equipment.id ORDER BY t.inspection_date DESC,t.created_at DESC,t.id DESC LIMIT 1),'OK')<>'OK' THEN 'in_revision' ELSE 'available' END,condition_status=$1,characteristic_date=CURRENT_DATE,updated_at=now() WHERE id=$2").bind(new).bind(eid).execute(&mut *tx).await?;sqlx::query("INSERT INTO equipment_events(equipment_id,loan_id,event_type,from_state,to_state,comment) VALUES($1,$2,'returned',jsonb_build_object('status','checked_out','condition_status',$3),jsonb_build_object('status',CASE WHEN $4='in_revision' OR COALESCE((SELECT t.status_after_tiv FROM equipment_tiv_inspections t WHERE t.equipment_id=$1 ORDER BY t.inspection_date DESC,t.created_at DESC,t.id DESC LIMIT 1),'OK')<>'OK' THEN 'in_revision' ELSE 'available' END,'condition_status',$4),$5)").bind(eid).bind(id).bind(&old).bind(new).bind(comment.trim()).execute(&mut *tx).await?;tx.commit().await?;Ok(Json(sqlx::query_as::<_,Loan>(&format!("{LOAN_SELECT} WHERE l.id=$1")).bind(id).fetch_one(&s.db).await?))}
+pub async fn checkout(
+    State(s): State<AppState>,
+    Json(i): Json<CheckoutRequest>,
+) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    let mut ids = i.equipment_ids.unwrap_or_default();
+    if let Some(id) = i.equipment_id {
+        ids.push(id);
+    }
+    ids.sort();
+    ids.dedup();
+    if ids.is_empty() {
+        return Err(AppError::BadRequest("Select at least one equipment item".into()));
+    }
+    if ids.len() > 50 {
+        return Err(AppError::BadRequest("A checkout can contain at most 50 items".into()));
+    }
+    let comment = i.comment.as_deref().or(i.notes.as_deref()).unwrap_or("Equipment checked out");
+    check_comment(comment)?;
+    let mut tx = s.db.begin().await?;
+    let active: Option<bool> = sqlx::query_scalar("SELECT active FROM members WHERE id=$1")
+        .bind(i.member_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+    if active != Some(true) {
+        return Err(AppError::BadRequest("Member does not exist or is inactive".into()));
+    }
+    let group = Uuid::new_v4();
+    let mut ids_created = Vec::new();
+    for equipment_id in ids {
+        let state: Option<(String, String, Option<String>, Option<String>)> = sqlx::query_as(
+            "SELECT e.status,e.condition_status, \
+             (SELECT t.status_after_tiv FROM equipment_tiv_inspections t WHERE t.equipment_id=e.id \
+                ORDER BY t.inspection_date DESC,t.created_at DESC,t.id DESC LIMIT 1), \
+             (SELECT c.post_tiv_status FROM equipment_tiv_inspections t \
+                LEFT JOIN equipment_tiv_cylinder_details c ON c.inspection_id=t.id \
+                WHERE t.equipment_id=e.id ORDER BY t.inspection_date DESC,t.created_at DESC,t.id DESC LIMIT 1) \
+             FROM equipment e WHERE e.id=$1 FOR UPDATE",
+        )
+        .bind(equipment_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let (borrow_status, condition, tiv_status, post_tiv_status) =
+            state.ok_or(AppError::NotFound)?;
+        if borrow_status != "available" {
+            return Err(AppError::Conflict(format!(
+                "Equipment {equipment_id} is not available"
+            )));
+        }
+        if condition != "ready" {
+            return Err(AppError::Conflict(format!(
+                "Equipment {equipment_id} needs repair and cannot be borrowed"
+            )));
+        }
+        if !tiv_status_allows_availability(tiv_status.as_deref(), post_tiv_status.as_deref()) {
+            return Err(AppError::Conflict(format!(
+                "Equipment {equipment_id} is not borrowable: its latest TIV status requires attention"
+            )));
+        }
+        let loan_id: Uuid = sqlx::query_scalar(
+            "INSERT INTO loans(loan_group_id,equipment_id,member_id,due_at,notes) \
+             VALUES($1,$2,$3,$4,$5) RETURNING id",
+        )
+        .bind(group)
+        .bind(equipment_id)
+        .bind(i.member_id)
+        .bind(i.due_at)
+        .bind(i.notes.as_deref())
+        .fetch_one(&mut *tx)
+        .await?;
+        sqlx::query("UPDATE equipment SET status='checked_out',updated_at=now() WHERE id=$1")
+            .bind(equipment_id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(
+            "INSERT INTO equipment_events(equipment_id,loan_id,event_type,from_state,to_state,comment) \
+             VALUES($1,$2,'checked_out',jsonb_build_object('status','available'), \
+                    jsonb_build_object('status','checked_out','member_id',$3),$4)",
+        )
+        .bind(equipment_id)
+        .bind(loan_id)
+        .bind(i.member_id)
+        .bind(comment.trim())
+        .execute(&mut *tx)
+        .await?;
+        ids_created.push(loan_id);
+    }
+    tx.commit().await?;
+    let mut result = Vec::new();
+    for loan_id in ids_created {
+        result.push(
+            sqlx::query_as::<_, Loan>(&format!("{LOAN_SELECT} WHERE l.id=$1"))
+                .bind(loan_id)
+                .fetch_one(&s.db)
+                .await?,
+        );
+    }
+    Ok((
+        StatusCode::CREATED,
+        Json(serde_json::json!({"loan_group_id":group,"loans":result})),
+    ))
+}
+pub async fn return_equipment(
+    State(s): State<AppState>,
+    Path(id): Path<Uuid>,
+    body: Option<Json<ReturnRequest>>,
+) -> Result<Json<Loan>, AppError> {
+    let request = body.map(|Json(value)| value).unwrap_or_default();
+    let comment = request
+        .comment
+        .as_deref()
+        .unwrap_or("Equipment returned");
+    check_comment(comment)?;
+    if let Some(condition) = &request.condition_status {
+        if !["ready", "needs_repair"].contains(&condition.as_str()) {
+            return Err(AppError::BadRequest(
+                "condition_status must be ready or needs_repair".into(),
+            ));
+        }
+    }
+
+    let mut tx = s.db.begin().await?;
+    let row: Option<(Uuid, String)> = sqlx::query_as(
+        "SELECT l.equipment_id,e.condition_status FROM loans l \
+         JOIN equipment e ON e.id=l.equipment_id \
+         WHERE l.id=$1 AND l.returned_at IS NULL FOR UPDATE OF l,e",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let (equipment_id, old_condition) = row.ok_or(AppError::NotFound)?;
+    let new_condition = request
+        .condition_status
+        .as_deref()
+        .unwrap_or(&old_condition);
+    let next_status = "available";
+
+    sqlx::query("UPDATE loans SET returned_at=now() WHERE id=$1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "UPDATE equipment SET status=$1,condition_status=$2,characteristic_date=CURRENT_DATE,updated_at=now() \
+         WHERE id=$3",
+    )
+    .bind(next_status)
+    .bind(new_condition)
+    .bind(equipment_id)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO equipment_events(equipment_id,loan_id,event_type,from_state,to_state,comment) \
+         VALUES($1,$2,'returned',jsonb_build_object('status','checked_out','condition_status',$3), \
+                jsonb_build_object('status',$4,'condition_status',$5),$6)",
+    )
+    .bind(equipment_id)
+    .bind(id)
+    .bind(&old_condition)
+    .bind(next_status)
+    .bind(new_condition)
+    .bind(comment.trim())
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    Ok(Json(
+        sqlx::query_as::<_, Loan>(&format!("{LOAN_SELECT} WHERE l.id=$1"))
+            .bind(id)
+            .fetch_one(&s.db)
+            .await?,
+    ))
+}
 
 pub async fn update_equipment(
     State(s): State<AppState>,
@@ -713,21 +1044,70 @@ pub async fn update_equipment(
 
 
 
-#[derive(Debug, Deserialize)] pub struct EquipmentStatusRequest { pub status:String, pub comment:String }
-pub async fn change_equipment_status(State(s):State<AppState>,Path(id):Path<Uuid>,Json(i):Json<EquipmentStatusRequest>) -> Result<Json<Equipment>,AppError> {
+pub async fn start_equipment_revision(State(s):State<AppState>,Path(id):Path<Uuid>,Json(i):Json<RevisionRequest>)->Result<Json<Equipment>,AppError>{
     check_comment(&i.comment)?;
-    if !["available","in_revision","reformed","stolen","sold","recovered"].contains(&i.status.as_str()) { return Err(AppError::BadRequest("Invalid equipment status".into())); }
     let mut tx=s.db.begin().await?;
-    let old:Option<String>=sqlx::query_scalar("SELECT status FROM equipment WHERE id=$1 AND NOT EXISTS(SELECT 1 FROM loans WHERE equipment_id=$1 AND returned_at IS NULL) FOR UPDATE").bind(id).fetch_optional(&mut *tx).await?;
-    let old=old.ok_or_else(||AppError::Conflict("Equipment is missing or currently checked out".into()))?;
-    if i.status=="available" {
-        let tiv_status:Option<String>=sqlx::query_scalar("SELECT status_after_tiv FROM equipment_tiv_inspections WHERE equipment_id=$1 ORDER BY inspection_date DESC,created_at DESC,id DESC LIMIT 1").bind(id).fetch_optional(&mut *tx).await?;
-        if !tiv_status_allows_availability(tiv_status.as_deref()) {
-            return Err(AppError::Conflict("Equipment cannot be made available until its latest TIV status is OK".into()));
-        }
+    let state:Option<(String,String,Option<String>,Option<String>)>=sqlx::query_as("SELECT e.status,e.condition_status,(SELECT t.status_after_tiv FROM equipment_tiv_inspections t WHERE t.equipment_id=e.id ORDER BY t.inspection_date DESC,t.created_at DESC,t.id DESC LIMIT 1),(SELECT c.post_tiv_status FROM equipment_tiv_inspections t LEFT JOIN equipment_tiv_cylinder_details c ON c.inspection_id=t.id WHERE t.equipment_id=e.id ORDER BY t.inspection_date DESC,t.created_at DESC,t.id DESC LIMIT 1) FROM equipment e WHERE e.id=$1 FOR UPDATE").bind(id).fetch_optional(&mut *tx).await?;
+    let (old_status,condition,tiv_status,post_tiv_status)=state.ok_or(AppError::NotFound)?;
+    if old_status=="checked_out" || sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM loans WHERE equipment_id=$1 AND returned_at IS NULL)").bind(id).fetch_one(&mut *tx).await? {
+        return Err(AppError::Conflict("Return this equipment before starting revision".into()));
     }
-    sqlx::query("UPDATE equipment SET status=$1,updated_at=now() WHERE id=$2").bind(&i.status).bind(id).execute(&mut *tx).await?;
-    sqlx::query("INSERT INTO equipment_events(equipment_id,event_type,from_state,to_state,comment) VALUES($1,'status_changed',jsonb_build_object('status',$2),jsonb_build_object('status',$3),$4)").bind(id).bind(old).bind(&i.status).bind(i.comment.trim()).execute(&mut *tx).await?;
+    if old_status=="in_revision" { return Err(AppError::Conflict("Equipment is already in revision".into())); }
+    sqlx::query("UPDATE equipment SET status='in_revision',updated_at=now() WHERE id=$1").bind(id).execute(&mut *tx).await?;
+    let from_state=serde_json::json!({"status":&old_status,"condition_status":&condition,"tiv_status":&tiv_status,"post_tiv_status":&post_tiv_status});
+    let to_state=serde_json::json!({"status":"in_revision","condition_status":&condition,"tiv_status":&tiv_status,"post_tiv_status":&post_tiv_status});
+    sqlx::query("INSERT INTO equipment_events(equipment_id,event_type,from_state,to_state,comment) VALUES($1,'revision_started',$2,$3,$4)").bind(id).bind(from_state).bind(to_state).bind(i.comment.trim()).execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(Json(sqlx::query_as::<_,Equipment>(&format!("{EQ_SELECT} WHERE e.id=$1")).bind(id).fetch_one(&s.db).await?))
+}
+
+pub async fn complete_equipment_revision(State(s):State<AppState>,Path(id):Path<Uuid>,Json(i):Json<RevisionRequest>)->Result<Json<Equipment>,AppError>{
+    check_comment(&i.comment)?;
+    let mut tx=s.db.begin().await?;
+    let state:Option<(String,String)>=sqlx::query_as("SELECT status,condition_status FROM equipment WHERE id=$1 FOR UPDATE").bind(id).fetch_optional(&mut *tx).await?;
+    let (old_status,old_condition)=state.ok_or(AppError::NotFound)?;
+    if old_status!="in_revision" { return Err(AppError::Conflict("Equipment must be in revision before revision can be completed".into())); }
+    if sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM loans WHERE equipment_id=$1 AND returned_at IS NULL)").bind(id).fetch_one(&mut *tx).await? {
+        return Err(AppError::Conflict("Equipment with an open loan cannot complete revision".into()));
+    }
+    let latest:Option<(Uuid,NaiveDate,String,Option<String>)>=sqlx::query_as("SELECT i.id,i.inspection_date,i.status_after_tiv,c.post_tiv_status FROM equipment_tiv_inspections i LEFT JOIN equipment_tiv_cylinder_details c ON c.inspection_id=i.id WHERE i.equipment_id=$1 ORDER BY i.inspection_date DESC,i.created_at DESC,i.id DESC LIMIT 1 FOR UPDATE OF i").bind(id).fetch_optional(&mut *tx).await?;
+    let (old_tiv_id,new_tiv_id,old_tiv_status,old_post_tiv_status,new_tiv_status,new_post_tiv_status)=match latest {
+        Some((tiv_id,inspection_date,status,post_status))=>{
+            let needs_status_change=status!="OK"||post_status.as_deref()==Some("À requalifier");
+            let new_id=if needs_status_change {
+                let mut changes=Vec::new();
+                if status!="OK" {
+                    changes.push(format!("TIV status changed from {status} to OK."));
+                }
+                if let Some(post_status)=post_status.as_deref().filter(|value|*value!="OK") {
+                    changes.push(format!("Bottle status changed from {post_status} to OK."));
+                }
+                let change_description=changes.join(" ");
+                let comments=format!("{change_description} {}",i.comment.trim());
+                let new_id=sqlx::query_scalar::<_,Uuid>("INSERT INTO equipment_tiv_inspections(equipment_id,inspection_date,comments,status_after_tiv,entry_type) VALUES($1,GREATEST(CURRENT_DATE,$2),$3,'OK','status_change') RETURNING id")
+                    .bind(id).bind(inspection_date).bind(comments).fetch_one(&mut *tx).await?;
+                if post_status.is_some() {
+                    sqlx::query("INSERT INTO equipment_tiv_cylinder_details(inspection_id,post_tiv_status) VALUES($1,'OK')")
+                        .bind(new_id).execute(&mut *tx).await?;
+                }
+                Some(new_id)
+            } else {
+                Some(tiv_id)
+            };
+            let resulting_tiv_status=if needs_status_change {Some("OK".to_string())} else {Some(status.clone())};
+            let resulting_post_status=if needs_status_change {
+                post_status.as_ref().map(|_|"OK".to_string())
+            } else {
+                post_status.clone()
+            };
+            (Some(tiv_id),new_id,Some(status),post_status,resulting_tiv_status,resulting_post_status)
+        },
+        None=>(None,None,None,None,None,None),
+    };
+    sqlx::query("UPDATE equipment SET status='available',condition_status='ready',updated_at=now() WHERE id=$1").bind(id).execute(&mut *tx).await?;
+    let from_state=serde_json::json!({"status":old_status,"condition_status":old_condition,"tiv_status":old_tiv_status,"post_tiv_status":old_post_tiv_status,"tiv_inspection_id":old_tiv_id});
+    let to_state=serde_json::json!({"status":"available","condition_status":"ready","tiv_status":new_tiv_status,"post_tiv_status":new_post_tiv_status,"tiv_inspection_id":new_tiv_id});
+    sqlx::query("INSERT INTO equipment_events(equipment_id,event_type,from_state,to_state,comment) VALUES($1,'revision_completed',$2,$3,$4)").bind(id).bind(from_state).bind(to_state).bind(i.comment.trim()).execute(&mut *tx).await?;
     tx.commit().await?;
     Ok(Json(sqlx::query_as::<_,Equipment>(&format!("{EQ_SELECT} WHERE e.id=$1")).bind(id).fetch_one(&s.db).await?))
 }
@@ -776,10 +1156,28 @@ mod tests {
 
     #[test]
     fn tiv_status_controls_availability() {
-        assert!(tiv_status_allows_availability(None));
-        assert!(tiv_status_allows_availability(Some("OK")));
-        assert!(!tiv_status_allows_availability(Some("NOK")));
-        assert!(!tiv_status_allows_availability(Some("À réviser")));
+        assert!(tiv_status_allows_availability(None, None));
+        assert!(tiv_status_allows_availability(Some("OK"), Some("OK")));
+        assert!(!tiv_status_allows_availability(Some("NOK"), None));
+        assert!(!tiv_status_allows_availability(Some("À réviser"), None));
+        assert!(!tiv_status_allows_availability(Some("OK"), Some("À requalifier")));
+    }
+
+    #[test]
+    fn failed_tiv_requires_repair_condition() {
+        assert_eq!(condition_after_tiv("NOK"), Some("needs_repair"));
+        assert_eq!(condition_after_tiv("À réviser"), None);
+        assert_eq!(condition_after_tiv("OK"), None);
+    }
+
+    #[test]
+    fn checkout_due_date_is_date_only() {
+        let request: CheckoutRequest = serde_json::from_value(serde_json::json!({
+            "member_id": Uuid::nil(),
+            "due_at": "2025-01-15"
+        }))
+        .unwrap();
+        assert_eq!(request.due_at, Some(NaiveDate::from_ymd_opt(2025, 1, 15).unwrap()));
     }
 
     #[test]

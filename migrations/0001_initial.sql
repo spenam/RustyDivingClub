@@ -51,10 +51,10 @@ CREATE TABLE equipment (
     characteristic_date   DATE,
     status                TEXT NOT NULL DEFAULT 'available'
         CONSTRAINT equipment_status_check
-        CHECK (status IN ('available', 'checked_out', 'in_revision', 'reformed', 'stolen', 'sold', 'recovered')),
+        CHECK (status IN ('available', 'checked_out', 'in_revision')),
     condition_status      TEXT NOT NULL DEFAULT 'ready'
         CONSTRAINT equipment_condition_status_check
-        CHECK (condition_status IN ('ready', 'needs_repair', 'in_revision')),
+        CHECK (condition_status IN ('ready', 'needs_repair')),
     created_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at            TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -77,8 +77,8 @@ CREATE TRIGGER equipment_set_updated_at
     BEFORE UPDATE ON equipment
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
--- Every inspection shares its date, outcome and comments. Family-specific
--- measurements live in one-to-one tables so unrelated fields stay out of rows.
+-- TIV inspections and later status changes share a date, outcome and comments.
+-- Family-specific measurements live in one-to-one tables.
 CREATE TABLE equipment_tiv_inspections (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     equipment_id UUID NOT NULL REFERENCES equipment(id) ON DELETE CASCADE,
@@ -86,6 +86,8 @@ CREATE TABLE equipment_tiv_inspections (
     comments TEXT,
     status_after_tiv TEXT NOT NULL
         CHECK (status_after_tiv IN ('OK', 'NOK', 'À réviser')),
+    entry_type TEXT NOT NULL DEFAULT 'inspection'
+        CHECK (entry_type IN ('inspection', 'status_change')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -137,9 +139,10 @@ CREATE TRIGGER equipment_tiv_inspections_set_updated_at
 
 CREATE VIEW latest_equipment_tiv AS
 SELECT DISTINCT ON (equipment_id)
-    id, equipment_id, inspection_date, status_after_tiv
-FROM equipment_tiv_inspections
-ORDER BY equipment_id, inspection_date DESC, created_at DESC, id DESC;
+    i.id, i.equipment_id, i.inspection_date, i.status_after_tiv, c.post_tiv_status
+FROM equipment_tiv_inspections i
+LEFT JOIN equipment_tiv_cylinder_details c ON c.inspection_id=i.id
+ORDER BY i.equipment_id, i.inspection_date DESC, i.created_at DESC, i.id DESC;
 
 -- ---------------------------------------------------------------------------
 -- Loans
@@ -150,7 +153,7 @@ CREATE TABLE loans (
     member_id      UUID NOT NULL REFERENCES members(id),
     loan_group_id  UUID NOT NULL DEFAULT gen_random_uuid(),
     checked_out_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    due_at         TIMESTAMPTZ,
+    due_at         DATE,
     returned_at    TIMESTAMPTZ,
     notes          TEXT
 );
@@ -170,7 +173,8 @@ CREATE TABLE equipment_events (
     loan_id      UUID REFERENCES loans(id),
     event_type   TEXT NOT NULL CHECK (event_type IN (
         'registered','checked_out','returned',
-        'condition_changed','status_changed','maintenance_reported','maintenance_completed','note'
+        'condition_changed','status_changed','maintenance_reported','maintenance_completed',
+        'revision_started','revision_completed','condition_marked_ready','note'
     )),
     from_state   JSONB,
     to_state     JSONB,

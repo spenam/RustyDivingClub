@@ -20,9 +20,12 @@ impl IntoResponse for AppError {
         let (status, message) = match self {
             Self::NotFound => (StatusCode::NOT_FOUND, self.to_string()),
             Self::Conflict(_) => (StatusCode::CONFLICT, self.to_string()),
-            Self::Database(_) => {
-                tracing::error!(error = %self, "database operation failed");
-                (StatusCode::INTERNAL_SERVER_ERROR, "database error".into())
+            Self::Database(error) => {
+                tracing::error!(error = %error, "database operation failed");
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    format!("Database error: {error}"),
+                )
             }
             Self::BadRequest(_) => (StatusCode::BAD_REQUEST, self.to_string()),
             Self::Export(_) => {

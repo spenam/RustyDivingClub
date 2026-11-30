@@ -129,7 +129,7 @@ pub async fn export_workbook(db: &PgPool) -> Result<Response, AppError> {
             c.external_repairs, c.internal_repairs, s.octo_hook::text,
             s.functional_dumps::text, s.fen_stop_functional::text, s.marking_ok::text,
             s.general_condition, s.holds_pressure_30min::text, i.comments,
-            i.status_after_tiv, i.created_at::text, i.updated_at::text) AS data
+            i.status_after_tiv, i.entry_type, i.created_at::text, i.updated_at::text) AS data
         FROM equipment_tiv_inspections i
         LEFT JOIN equipment_tiv_regulator_details r ON r.inspection_id=i.id
         LEFT JOIN equipment_tiv_cylinder_details c ON c.inspection_id=i.id
@@ -145,14 +145,14 @@ pub async fn export_workbook(db: &PgPool) -> Result<Response, AppError> {
           "tiv_technician","post_tiv_status","external_repairs","internal_repairs",
           "octo_hook","functional_dumps","fen_stop_functional","marking_ok",
           "general_condition","holds_pressure_30min","comments","status_after_tiv",
-          "created_at","updated_at"], tiv_inspections)?;
+          "entry_type","created_at","updated_at"], tiv_inspections)?;
 
     let exported_at = chrono::Utc::now().to_rfc3339();
     add_sheet(&mut workbook, "Backup Info",
         &["field","value"],
         vec![
             vec!["format".into(), "Diving Club Manager workbook backup".into()],
-            vec!["format_version".into(), "4".into()],
+            vec!["format_version".into(), "5".into()],
             vec!["exported_at_utc".into(), exported_at],
             vec!["record_ids".into(), "UUIDs are stable identifiers; keep them unchanged for future import".into()],
             vec!["import_policy".into(), "Future imports should be validated and previewed before applying; this workbook is not a direct database restore file".into()],
