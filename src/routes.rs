@@ -7,15 +7,15 @@ use validator::Validate;
 use crate::{error::AppError, state::AppState};
 
 const LEVELS: [&str;12] = ["N1","PN1","N2","PN2","N3","PN3","N4","PN4","E1","E2","E3","E4"];
-const EQ_SELECT: &str = "SELECT e.id,e.qr_uuid,e.category_id,c.name category_name,e.name,e.brand,e.regulator_connection,e.size,e.description,e.serial_number,e.status,e.condition_status,e.created_at,l.member_id current_member_id,m.full_name current_member_name,l.due_at FROM equipment e LEFT JOIN equipment_categories c ON c.id=e.category_id LEFT JOIN loans l ON l.equipment_id=e.id AND l.returned_at IS NULL LEFT JOIN members m ON m.id=l.member_id";
+const EQ_SELECT: &str = "SELECT e.id,e.qr_uuid,e.category_id,c.name category_name,e.name,e.brand,e.regulator_connection,e.size,e.description,e.serial_number,e.attributes,e.responsible_member_id,e.characteristic_date,e.status,e.condition_status,e.created_at,l.member_id current_member_id,m.full_name current_member_name,l.due_at FROM equipment e LEFT JOIN equipment_categories c ON c.id=e.category_id LEFT JOIN loans l ON l.equipment_id=e.id AND l.returned_at IS NULL LEFT JOIN members m ON m.id=l.member_id";
 const LOAN_SELECT: &str = "SELECT l.id,l.loan_group_id,l.equipment_id,e.name equipment_name,l.member_id,m.full_name member_name,l.checked_out_at,l.due_at,l.returned_at,l.notes FROM loans l JOIN equipment e ON e.id=l.equipment_id JOIN members m ON m.id=l.member_id";
 
-#[derive(Debug,Serialize,FromRow)] pub struct Equipment { pub id:Uuid,pub qr_uuid:Uuid,pub category_id:Option<Uuid>,pub category_name:Option<String>,pub name:String,pub brand:Option<String>,pub regulator_connection:Option<String>,pub size:Option<String>,pub description:Option<String>,pub serial_number:Option<String>,pub status:String,pub condition_status:String,pub created_at:DateTime<Utc>,pub current_member_id:Option<Uuid>,pub current_member_name:Option<String>,pub due_at:Option<DateTime<Utc>> }
-#[derive(Debug,Serialize,FromRow)] pub struct Member { pub id:Uuid,pub full_name:String,pub diving_level:Option<String>,pub active:bool,pub created_at:DateTime<Utc> }
+#[derive(Debug,Serialize,FromRow)] pub struct Equipment { pub id:Uuid,pub qr_uuid:Uuid,pub category_id:Option<Uuid>,pub category_name:Option<String>,pub name:String,pub brand:Option<String>,pub regulator_connection:Option<String>,pub size:Option<String>,pub description:Option<String>,pub serial_number:Option<String>,pub attributes:serde_json::Value,pub responsible_member_id:Option<Uuid>,pub characteristic_date:Option<chrono::NaiveDate>,pub status:String,pub condition_status:String,pub created_at:DateTime<Utc>,pub current_member_id:Option<Uuid>,pub current_member_name:Option<String>,pub due_at:Option<DateTime<Utc>> }
+#[derive(Debug,Serialize,FromRow)] pub struct Member { pub id:Uuid,pub full_name:String,pub diving_level:Option<String>,pub active:bool,pub tiv_qualified:bool,pub created_at:DateTime<Utc> }
 #[derive(Debug,Serialize,FromRow)] pub struct Loan { pub id:Uuid,pub loan_group_id:Uuid,pub equipment_id:Uuid,pub equipment_name:String,pub member_id:Uuid,pub member_name:String,pub checked_out_at:DateTime<Utc>,pub due_at:Option<DateTime<Utc>>,pub returned_at:Option<DateTime<Utc>>,pub notes:Option<String> }
 #[derive(Debug,Serialize,FromRow)] pub struct EquipmentEvent { pub id:Uuid,pub equipment_id:Uuid,pub loan_id:Option<Uuid>,pub event_type:String,pub from_state:Option<serde_json::Value>,pub to_state:Option<serde_json::Value>,pub comment:String,pub occurred_at:DateTime<Utc> }
 #[derive(Debug,Serialize,FromRow)] pub struct Category { pub id:Uuid,pub name:String,pub description:Option<String> }
-#[derive(Debug,Deserialize,Validate)] pub struct NewEquipment { #[validate(length(min=1,max=160))] pub name:String,pub category_id:Option<Uuid>,#[validate(length(max=120))] pub brand:Option<String>,pub regulator_connection:Option<String>,#[validate(length(max=40))] pub size:Option<String>,pub description:Option<String>,pub serial_number:Option<String>,pub comment:Option<String> }
+#[derive(Debug,Deserialize,Validate)] pub struct NewEquipment { #[validate(length(min=1,max=160))] pub name:String,pub category_id:Option<Uuid>,#[validate(length(max=120))] pub brand:Option<String>,pub regulator_connection:Option<String>,#[validate(length(max=40))] pub size:Option<String>,pub description:Option<String>,pub serial_number:Option<String>,#[serde(default)] pub attributes:serde_json::Value,pub responsible_member_id:Option<Uuid>,pub characteristic_date:Option<chrono::NaiveDate>,pub comment:Option<String> }
 #[derive(Debug, Deserialize, Validate)]
 pub struct UpdateEquipment {
     #[validate(length(min = 1, max = 160))]
@@ -28,15 +28,19 @@ pub struct UpdateEquipment {
     pub size: Option<String>,
     pub description: Option<String>,
     pub serial_number: Option<String>,
+    #[serde(default)] pub attributes: serde_json::Value,
+    pub responsible_member_id: Option<Uuid>,
+    pub characteristic_date: Option<chrono::NaiveDate>,
     pub comment: Option<String>,
 }
 #[derive(Debug,Deserialize)] pub struct NewCategory { pub name:String,pub description:Option<String> }
-#[derive(Debug,Deserialize,Validate)] pub struct NewMember { #[validate(length(min=1,max=160))] pub full_name:String,pub diving_level:String }
+#[derive(Debug,Deserialize,Validate)] pub struct NewMember { #[validate(length(min=1,max=160))] pub full_name:String,pub diving_level:String,#[serde(default)] pub tiv_qualified:bool }
 #[derive(Debug, Deserialize, Default)]
 pub struct UpdateMember {
     pub full_name: Option<String>,
     pub diving_level: Option<String>,
     pub active: Option<bool>,
+    pub tiv_qualified: Option<bool>,
 }
 #[derive(Debug,Deserialize)] pub struct CheckoutRequest { pub equipment_id:Option<Uuid>,pub equipment_ids:Option<Vec<Uuid>>,pub member_id:Uuid,pub due_at:Option<DateTime<Utc>>,pub notes:Option<String>,pub comment:Option<String> }
 #[derive(Debug,Deserialize,Default)] pub struct ReturnRequest { pub comment:Option<String>,pub condition_status:Option<String> }
@@ -56,19 +60,20 @@ pub async fn dashboard(State(s):State<AppState>)->Result<Html<String>,AppError>{
 .export-btn{display:inline-flex;align-items:center;justify-content:center;padding:11px 18px;border-radius:9px;background:var(--mint);color:#06232b;font-weight:800;text-decoration:none;border:1px solid var(--mint)}
 .export-btn:hover{background:#a0f5df;transform:translateY(-1px)}
 </style></head><body><main class="shell"><header class="top"><div><div class="eyebrow">DIVING CLUB / OPERATIONS</div><h1>Diving Club Manager</h1><div class="muted">Equipment, members and lending in one place.</div></div><a href="/api/export.xlsx" class="export-btn">↓ Export Excel backup </a><span class="badge good">Local workspace</span></header>
-<section class="stats"><div class="stat"><small>Active members</small><strong>__MEMBERS__</strong></div><div class="stat"><small>Ready to borrow</small><strong>__READY__</strong></div><div class="stat"><small>Open item loans</small><strong>__LOANS__</strong></div><div class="stat"><small>Needs repair</small><strong>__REPAIR__</strong></div><div class="stat"><small>Total equipment</small><strong>__EQ__</strong></div></section>
+<section class="stats"><div class="stat"><small>Active members</small><strong>__MEMBERS__</strong></div><div class="stat"><small>In stock for borrowing</small><strong>__READY__</strong></div><div class="stat"><small>Open item loans</small><strong>__LOANS__</strong></div><div class="stat"><small>Needs repair</small><strong>__REPAIR__</strong></div><div class="stat"><small>Total equipment</small><strong>__EQ__</strong></div></section>
 <nav class="tabs"><button class="tab active" data-view="equipment">Equipment</button><button class="tab" data-view="loans">Loans & returns</button><button class="tab" data-view="members">Members</button></nav>
-<section class="view active" id="equipment"><div class="layout"><article class="panel"><div class="head"><div><h2>Equipment inventory</h2><span class="muted small">Borrowing and condition are independent</span></div><div class="tools"><input id="eqsearch" placeholder="Search…" style="width:160px"><select id="eqfilter" style="width:150px"><option value="">All statuses</option><option value="available">Available</option><option value="checked_out">Borrowed</option><option value="needs_repair">Needs repair</option></select></div></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Category</th><th>Borrowing</th><th>Condition</th><th>Borrower</th><th></th></tr></thead><tbody id="eqrows"></tbody></table></div></article>
-<aside class="panel"><h2>Register equipment</h2><form id="eqform" class="form" style="margin-top:12px"><label>Name<input name="name" required></label><label>Category<select name="category_id" id="catselect"><option value="">No category</option></select></label><label>Brand<input name="brand" placeholder="e.g. Aqualung, Scubapro"></label><label id="regulatorfield" hidden>Regulator connection<select name="regulator_connection"><option value="">Not specified</option><option value="DIN">DIN</option><option value="ETRIER">Étrier</option></select></label><label id="sizefield" hidden>Size<input name="size" placeholder="e.g. XS, M, L, XL"></label><label>Serial number<input name="serial_number"></label><label>Description<textarea name="description" rows="2"></textarea></label><label>Comment<input name="comment" required value="New item registered"></label><button>Add equipment</button><div class="notice" id="eqnotice"></div></form><hr style="border:0;border-top:1px solid var(--line);margin:17px 0"><h2 style="font-size:15px">Add category</h2><form id="catform" class="formrow" style="margin-top:9px"><label>Name<input name="name" required placeholder="e.g. Regulators"></label><button>Add</button></form><div class="notice" id="catnotice"></div></aside></div></section>
-<section class="view" id="loans"><div class="layout"><article class="panel"><div class="head"><h2>Loan register</h2><select id="loanfilter" style="width:150px"><option value="open">Open loans</option><option value="all">All loans</option><option value="overdue">Overdue</option></select></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Member</th><th>Checked out</th><th>Due</th><th>Returned</th><th></th></tr></thead><tbody id="loanrows"></tbody></table></div></article><aside class="panel"><h2>Check out items</h2><form id="checkoutform" class="form" style="margin-top:12px"><label>Member<select name="member_id" id="memberselect" required><option value="">Choose member…</option></select></label><label>Items (select multiple)<div id="checkitems" class="checks"></div></label><label>Due date (optional)<input name="due_at" type="datetime-local"></label><label>Comment<input name="comment" required value="Equipment issued"></label><button>Check out selected items</button><div id="loannotice" class="notice"></div></form></aside></div></section>
-<section class="view" id="members"><div class="layout"><article class="panel"><div class="head"><h2>Member directory</h2><input id="msearch" placeholder="Search members…" style="max-width:190px"></div><div class="tablewrap"><table><thead><tr><th>Member</th><th>Level</th><th>Status</th><th></th></tr></thead><tbody id="mrows"></tbody></table></div></article><aside class="panel"><h2>Add member</h2><form id="mform" class="form" style="margin-top:12px"><label>Full name<input name="full_name" required></label><p class="muted small">Only the member name and diving qualification are stored. Contact details are not collected.</p><label>Diving level<select name="diving_level" required><option value="">Choose…</option>__LEVELS__</select></label><button>Add member</button><div class="notice" id="mnotice"></div></form></aside></div></section>
+<section class="view active" id="equipment"><div class="layout"><article class="panel"><div class="head"><div><h2>Equipment inventory</h2><span class="muted small">Borrowing and condition are independent</span></div><div class="tools"><input id="eqsearch" placeholder="Search…" style="width:160px"><select id="eqfilter" style="width:150px"><option value="">All statuses</option><option value="available">In stock for borrowing</option><option value="checked_out">Borrowed</option><option value="in_revision">In revision</option><option value="needs_repair">Needs repair</option></select><select id="eqcategory" style="width:145px"><option value="">All categories</option></select><select id="eqsize" style="width:110px"><option value="">All sizes</option></select><select id="eqsort" style="width:125px"><option value="asc">Name A–Z</option><option value="desc">Name Z–A</option></select></div></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Category</th><th>Borrowing</th><th>Condition</th><th>Borrower</th><th></th></tr></thead><tbody id="eqrows"></tbody></table></div></article>
+<aside class="panel"><h2>Register equipment</h2><form id="eqform" class="form" style="margin-top:12px"><label>Name<input name="name" required></label><label>Category<select name="category_id" id="catselect"><option value="">No category</option></select></label><label>Brand<input name="brand" placeholder="e.g. Aqualung, Scubapro"></label><label id="regulatorfield" hidden>Regulator connection<select name="regulator_connection"><option value="">Not specified</option><option value="DIN">DIN</option><option value="ETRIER">Étrier</option></select></label><label id="sizefield" hidden>Size<input name="size" placeholder="e.g. XS, M, L, XL"></label><div id="dynamicfields" class="form"></div><label>Maintenance responsible member<select name="responsible_member_id" id="responsiblemember"><option value="">Not assigned</option></select></label><label>Characteristic date<input name="characteristic_date" type="date"></label><label>Serial number<input name="serial_number"></label><label>Description<textarea name="description" rows="2"></textarea></label><label>Comment<input name="comment" required value="New item registered"></label><button>Add equipment</button><div class="notice" id="eqnotice"></div></form><hr style="border:0;border-top:1px solid var(--line);margin:17px 0"><h2 style="font-size:15px">Add category</h2><form id="catform" class="formrow" style="margin-top:9px"><label>Name<input name="name" required placeholder="e.g. Regulators"></label><button>Add</button></form><div class="formrow"><label>Configure category fields<select id="fieldcat"><option value="">Choose category…</option></select></label><button type="button" class="secondary" id="fieldconfig">Edit fields</button></div><div class="notice" id="catnotice"></div></aside></div></section>
+<section class="view" id="loans"><div class="layout"><article class="panel"><div class="head"><h2>Loan register</h2><select id="loanfilter" style="width:150px"><option value="open">Open loans</option><option value="all">All loans</option><option value="overdue">Overdue</option></select></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Member</th><th>Checked out</th><th>Due</th><th>Returned</th><th></th></tr></thead><tbody id="loanrows"></tbody></table></div></article><aside class="panel"><h2>Check out items</h2><form id="checkoutform" class="form" style="margin-top:12px"><label>Member<input id="membersearch" list="memberoptions" autocomplete="off" placeholder="Start typing a member name…" required><datalist id="memberoptions"></datalist><input type="hidden" name="member_id" id="memberselect"></label><label>Items (select multiple)<div id="checkitems" class="checks"></div></label><label>Due date (optional)<input name="due_at" type="datetime-local"></label><label>Comment<input name="comment" required value="Equipment issued"></label><button type="button" id="reviewcheckout">Review selected items</button><div id="checkoutreview" class="notice"></div><button id="confirmcheckout" hidden>Confirm checkout</button><div id="loannotice" class="notice"></div></form></aside></div></section>
+<section class="view" id="members"><div class="layout"><article class="panel"><div class="head"><h2>Member directory</h2><input id="msearch" placeholder="Search members…" style="max-width:190px"></div><div class="tablewrap"><table><thead><tr><th>Member</th><th>Level</th><th>Status</th><th></th></tr></thead><tbody id="mrows"></tbody></table></div></article><aside class="panel"><h2>Add member</h2><form id="mform" class="form" style="margin-top:12px"><label>Full name<input name="full_name" required></label><p class="muted small">Only the member name and diving qualification are stored. Contact details are not collected.</p><label>Diving level<select name="diving_level" required><option value="">Choose…</option>__LEVELS__</select></label><label class="check"><input type="checkbox" name="tiv_qualified" style="width:auto"> Qualified TIV technician</label><button>Add member</button><div class="notice" id="mnotice"></div></form></aside></div></section>
 </main><div class="modal" id="modal"><div class="modalbox"><div class="head"><h2 id="modtitle">Equipment history</h2><button class="secondary" id="close">Close</button></div><div id="modbody"></div></div></div>
 <script>
-const levels=['N1','PN1','N2','PN2','N3','PN3','N4','PN4','E1','E2','E3','E4'];let eq=[],mem=[],loans=[],cats=[];const $=x=>document.getElementById(x);const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));const dt=x=>x?new Date(x).toLocaleString():'—';async function api(url,o={}){let r=await fetch(url,{...o,headers:{'Content-Type':'application/json',...(o.headers||{})}});if(!r.ok)throw Error(await r.text());return r.status===204?null:r.json()}function msg(id,t){$(id).textContent=t}function updateEquipmentFields(){let opt=$('catselect').selectedOptions[0],name=(opt?.textContent||'').toLowerCase();let isReg=/regulator/.test(name),isSized=/\b(bcds?|buoyancy|wetsuits?|wet suits?|drysuits?|dry suits?)\b/.test(name);$('regulatorfield').hidden=!isReg;$('sizefield').hidden=!isSized;if(!isReg)$('eqform').elements.regulator_connection.value='';if(!isSized)$('eqform').elements.size.value=''}function borrow(s){return s==='checked_out'?'<span class="badge warn">Borrowed</span>':'<span class="badge good">Available</span>'}function cond(s){return s==='ready'?'<span class="badge good">Ready</span>':'<span class="badge bad">Needs repair</span>'}
+const levels=['N1','PN1','N2','PN2','N3','PN3','N4','PN4','E1','E2','E3','E4'];let eq=[],mem=[],loans=[],cats=[],catFields={};const $=x=>document.getElementById(x);const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));const dt=x=>x?new Date(x).toLocaleString():'—';async function api(url,o={}){let r=await fetch(url,{...o,headers:{'Content-Type':'application/json',...(o.headers||{})}});if(!r.ok)throw Error(await r.text());return r.status===204?null:r.json()}function msg(id,t){$(id).textContent=t}async function getCategoryFields(id){if(!id)return [];if(!catFields[id])catFields[id]=await api('/api/categories/'+id+'/attributes');return catFields[id]}function renderAttributeFields(target,defs,values={}){$(target).innerHTML=defs.map(d=>{let v=values[d.field_key]??'';let input=d.field_type==='textarea'?`<textarea name="attr_${esc(d.field_key)}">${esc(v)}</textarea>`:d.field_type==='select'?`<select name="attr_${esc(d.field_key)}"><option value="">—</option>${(d.options||[]).map(o=>`<option ${String(v)===String(o)?'selected':''}>${esc(o)}</option>`).join('')}</select>`:d.field_type==='boolean'?`<input type="checkbox" name="attr_${esc(d.field_key)}" ${v===true?'checked':''} style="width:auto">`: `<input name="attr_${esc(d.field_key)}" type="${d.field_type==='number'?'number':d.field_type==='date'?'date':'text'}" value="${esc(v)}">`;return `<label>${esc(d.label)}${input}</label>`}).join('')}function readAttributes(form){let out={};form.querySelectorAll('[name^="attr_"]').forEach(el=>{let k=el.name.slice(5);out[k]=el.type==='checkbox'?el.checked:el.value||null});return out}
+function updateEquipmentFields(){let opt=$('catselect').selectedOptions[0],name=(opt?.textContent||'').toLowerCase();let isReg=/regulator|détendeur|detendeur/.test(name),isSized=/\b(bcds?|buoyancy|stabs?|gilets?|wetsuits?|wet suits?|drysuits?|dry suits?)\b/.test(name);$('regulatorfield').hidden=!isReg;$('sizefield').hidden=!isSized;if(!isReg)$('eqform').elements.regulator_connection.value='';if(!isSized)$('eqform').elements.size.value='';getCategoryFields($('catselect').value).then(d=>renderAttributeFields('dynamicfields',d)).catch(e=>msg('eqnotice',e.message))}function borrow(s){return s==='checked_out'?'<span class="badge warn">Borrowed</span>':s==='in_revision'?'<span class="badge bad">In revision</span>':['reformed','stolen','sold','recovered'].includes(s)?'<span class="badge bad">Not borrowable</span>':'<span class="badge good">In stock for borrowing</span>'}function cond(s){return s==='ready'?'<span class="badge good">Ready</span>':'<span class="badge bad">Needs repair</span>'}
 
 function renderEq(){
   let q=$('eqsearch').value.toLowerCase(),f=$('eqfilter').value;
-  let a=eq.filter(x=>(x.name+' '+(x.brand||'')+' '+(x.size||'')+' '+(x.regulator_connection||'')+' '+(x.serial_number||'')+' '+(x.category_name||'')).toLowerCase().includes(q));
+  let a=eq.filter(x=>(x.name+' '+(x.brand||'')+' '+(x.size||'')+' '+(x.regulator_connection||'')+' '+(x.serial_number||'')+' '+(x.category_name||'')).toLowerCase().includes(q));if($('eqcategory').value)a=a.filter(x=>x.category_id===$('eqcategory').value);if($('eqsize').value)a=a.filter(x=>(x.size||'')===$('eqsize').value);a.sort((x,y)=>x.name.localeCompare(y.name,undefined,{sensitivity:'base'})*($('eqsort').value==='desc'?-1:1));
   if(f==='needs_repair')a=a.filter(x=>x.condition_status===f);
   else if(f)a=a.filter(x=>x.status===f);
   $('eqrows').innerHTML=a.map(x=>`
@@ -97,29 +102,30 @@ function renderMem(){
     <tr>
       <td><b>${esc(x.full_name)}</b></td>
       <td><select class="lvl" data-id="${x.id}">${levels.map(l=>`<option ${x.diving_level===l?'selected':''}>${l}</option>`).join('')}</select></td>
-      <td>${x.active?'Active':'Inactive'}</td>
+      <td>${x.active?'Active':'Inactive'}${x.tiv_qualified?' · TIV':''}</td>
       <td><button class="secondary" onclick="editMember('${x.id}')">Edit</button></td>
     </tr>`).join('')||'<tr><td colspan="4" class="empty">No members.</td></tr>';
 }
 
 function renderLoans(){let f=$('loanfilter').value,now=Date.now();let a=loans.filter(x=>f==='all'||(f==='open'&&!x.returned_at)||(f==='overdue'&&!x.returned_at&&x.due_at&&new Date(x.due_at).getTime()<now));$('loanrows').innerHTML=a.map(x=>`<tr><td>${esc(x.equipment_name)}<div class="muted small">Group ${x.loan_group_id.slice(0,8)}</div></td><td>${esc(x.member_name)}</td><td>${dt(x.checked_out_at)}</td><td>${dt(x.due_at)}${!x.returned_at&&x.due_at&&new Date(x.due_at)<new Date()?' <span class="badge bad">Overdue</span>':''}</td><td>${dt(x.returned_at)}</td><td>${x.returned_at?'':`<button onclick="returnItem('${x.id}')">Return</button>`}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">No loans found.</td></tr>'}
 
-async function refresh(){[eq,mem,loans,cats]=await Promise.all([api('/api/equipment'),api('/api/members'),api('/api/loans'),api('/api/categories')]);renderEq();renderMem();renderLoans();$('catselect').innerHTML='<option value="">No category</option>'+cats.map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join('');updateEquipmentFields();$('memberselect').innerHTML='<option value="">Choose member…</option>'+mem.filter(x=>x.active).map(x=>`<option value="${x.id}">${esc(x.full_name)} (${esc(x.diving_level||'No level')})</option>`).join('')}
+async function refresh(){[eq,mem,loans,cats]=await Promise.all([api('/api/equipment'),api('/api/members'),api('/api/loans'),api('/api/categories')]);renderEq();renderMem();renderLoans();$('catselect').innerHTML='<option value="">No category</option>'+cats.map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join('');$('eqcategory').innerHTML='<option value="">All categories</option>'+cats.map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join('');let sizes=[...new Set(eq.map(x=>x.size).filter(Boolean))].sort();$('eqsize').innerHTML='<option value="">All sizes</option>'+sizes.map(x=>`<option>${esc(x)}</option>`).join('');$('fieldcat').innerHTML='<option value="">Choose category…</option>'+cats.map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join('');$('responsiblemember').innerHTML='<option value="">Not assigned</option>'+mem.filter(x=>x.active).map(x=>`<option value="${x.id}">${esc(x.full_name)}</option>`).join('');updateEquipmentFields();$('memberoptions').innerHTML=mem.filter(x=>x.active).map(x=>`<option value="${esc(x.full_name)}"></option>`).join('')}
 
 document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{document.querySelectorAll('.tab,.view').forEach(x=>x.classList.remove('active'));b.classList.add('active');$(b.dataset.view).classList.add('active')});
 $('eqsearch').oninput=renderEq;
-$('eqfilter').onchange=renderEq;
-$('catselect').onchange=updateEquipmentFields;
+$('eqfilter').onchange=renderEq;$('eqcategory').onchange=renderEq;$('eqsize').onchange=renderEq;$('eqsort').onchange=renderEq;
+$('catselect').onchange=updateEquipmentFields;$('membersearch').oninput=()=>{checkoutReviewed=false;$('confirmcheckout').hidden=true;let m=mem.find(x=>x.active&&x.full_name.toLocaleLowerCase()=== $('membersearch').value.toLocaleLowerCase());$('memberselect').value=m?m.id:''};$('membersearch').onchange=()=>{if(!$('memberselect').value)msg('loannotice','Choose a member from the suggestions.')};
 $('msearch').oninput=renderMem;
 $('loanfilter').onchange=renderLoans;
 
-$('eqform').onsubmit=async e=>{e.preventDefault();let p=Object.fromEntries(new FormData(e.target));p.category_id=p.category_id||null;p.brand=p.brand||null;p.regulator_connection=p.regulator_connection||null;p.size=p.size||null;p.description=p.description||null;p.serial_number=p.serial_number||null;try{await api('/api/equipment',{method:'POST',body:JSON.stringify(p)});e.target.reset();msg('eqnotice','Equipment registered.');await refresh()}catch(x){msg('eqnotice',x.message)}};
+$('eqform').onsubmit=async e=>{e.preventDefault();let p=Object.fromEntries(new FormData(e.target));p.category_id=p.category_id||null;p.brand=p.brand||null;p.regulator_connection=p.regulator_connection||null;p.size=p.size||null;p.description=p.description||null;p.serial_number=p.serial_number||null;p.attributes=readAttributes(e.target);p.responsible_member_id=p.responsible_member_id||null;p.characteristic_date=p.characteristic_date||null;try{await api('/api/equipment',{method:'POST',body:JSON.stringify(p)});e.target.reset();msg('eqnotice','Equipment registered.');await refresh()}catch(x){msg('eqnotice',x.message)}};
 $('catform').onsubmit=async e=>{e.preventDefault();try{await api('/api/categories',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});e.target.reset();msg('catnotice','Category added.');await refresh()}catch(x){msg('catnotice',x.message)}};
-$('mform').onsubmit=async e=>{e.preventDefault();let p=Object.fromEntries(new FormData(e.target));try{await api('/api/members',{method:'POST',body:JSON.stringify(p)});e.target.reset();msg('mnotice','Member added.');await refresh()}catch(x){msg('mnotice',x.message)}};
+$('mform').onsubmit=async e=>{e.preventDefault();let p=Object.fromEntries(new FormData(e.target));p.tiv_qualified=e.target.elements.tiv_qualified.checked;try{await api('/api/members',{method:'POST',body:JSON.stringify(p)});e.target.reset();msg('mnotice','Member added.');await refresh()}catch(x){msg('mnotice',x.message)}};
 $('mrows').onchange=async e=>{if(!e.target.matches('.lvl'))return;try{await api('/api/members/'+e.target.dataset.id,{method:'PATCH',body:JSON.stringify({diving_level:e.target.value})});let m=mem.find(x=>x.id===e.target.dataset.id);if(m)m.diving_level=e.target.value}catch(x){alert(x.message)}};
-$('checkoutform').onsubmit=async e=>{e.preventDefault();let f=new FormData(e.target),ids=f.getAll('equipment_ids');if(!ids.length){msg('loannotice','Select at least one item.');return}let due=f.get('due_at');let p={member_id:f.get('member_id'),equipment_ids:ids,due_at:due?new Date(due).toISOString():null,comment:f.get('comment')};try{let r=await api('/api/loans',{method:'POST',body:JSON.stringify(p)});msg('loannotice',r.loans.length+' item(s) checked out. Group '+r.loan_group_id.slice(0,8));e.target.reset();await refresh()}catch(x){msg('loannotice',x.message)}};
-window.returnItem=async id=>{let comment=prompt('Return comment (required):','Returned; condition inspected.');if(comment===null)return;let c=prompt('Condition after return: ready or needs_repair','ready');if(c===null)return;try{await api('/api/loans/'+id+'/return',{method:'POST',body:JSON.stringify({comment,condition_status:c})});await refresh()}catch(x){alert(x.message)}};
-window.detail=async id=>{try{let [x,events]=await Promise.all([api('/api/equipment/'+id),api('/api/equipment/'+id+'/history')]);$('modtitle').textContent=x.name+' — history';$('modbody').innerHTML=`<p>${borrow(x.status)} ${cond(x.condition_status)}</p><p class="muted small">Brand ${esc(x.brand||'—')} · ${esc(x.regulator_connection==='ETRIER'?'Étrier':x.regulator_connection||'Connection n/a')} · Size ${esc(x.size||'—')}<br>Serial ${esc(x.serial_number||'—')} · QR DCM:${esc(x.qr_uuid)}</p><div class="form"><label>Condition<select id="newcond"><option value="ready" ${x.condition_status==='ready'?'selected':''}>Ready to use</option><option value="needs_repair" ${x.condition_status==='needs_repair'?'selected':''}>Needs repair</option></select></label><label>Comment (required)<textarea id="condcomment" rows="2" placeholder="Describe inspection, damage or repair"></textarea></label><button id="savecond">Save condition and comment</button></div><hr style="border:0;border-top:1px solid var(--line);margin:16px 0"><h3>Event timeline</h3>${events.map(v=>`<div class="event"><b>${esc(v.event_type.replaceAll('_',' '))}</b><span class="muted small">${dt(v.occurred_at)}</span><div>${esc(v.comment)}</div></div>`).join('')||'<p class="muted">No history yet.</p>'}`;$('modal').classList.add('open');$('savecond').onclick=async()=>{try{await api('/api/equipment/'+id+'/condition',{method:'PATCH',body:JSON.stringify({condition_status:$('newcond').value,comment:$('condcomment').value})});await refresh();await detail(id)}catch(e){alert(e.message)}}}catch(e){alert(e.message)}};
+let checkoutReviewed=false;$('checkitems').onchange=()=>{checkoutReviewed=false;$('confirmcheckout').hidden=true;$('checkoutreview').textContent=''};$('reviewcheckout').onclick=()=>{let selected=[...document.querySelectorAll('input[name=equipment_ids]:checked')].map(c=>eq.find(x=>x.id===c.value)?.name).filter(Boolean);if(!selected.length){msg('loannotice','Select at least one item.');return}if(!$('memberselect').value){msg('loannotice','Choose a member from the suggestions.');return}checkoutReviewed=true;$('checkoutreview').textContent='Ready to issue: '+selected.join(', ');$('confirmcheckout').hidden=false;$('reviewcheckout').textContent='Review again'};$('checkoutform').onsubmit=async e=>{e.preventDefault();if(!checkoutReviewed){msg('loannotice','Review the selected items before confirming.');return}let f=new FormData(e.target),ids=f.getAll('equipment_ids');if(!f.get('member_id')){msg('loannotice','Choose a member from the suggestions.');return}if(!ids.length){msg('loannotice','Select at least one item.');return}let due=f.get('due_at');let p={member_id:f.get('member_id'),equipment_ids:ids,due_at:due?new Date(due).toISOString():null,comment:f.get('comment')};try{let r=await api('/api/loans',{method:'POST',body:JSON.stringify(p)});msg('loannotice',r.loans.length+' item(s) checked out. Group '+r.loan_group_id.slice(0,8));e.target.reset();checkoutReviewed=false;$('confirmcheckout').hidden=true;$('checkoutreview').textContent='';$('memberselect').value='';$('membersearch').value='';await refresh()}catch(x){msg('loannotice',x.message)}};
+window.returnItem=async id=>{let comment=prompt('Return comment (required):','Returned; condition inspected.');if(comment===null)return;let c=prompt('Condition after return: ready, needs_repair or in_revision','ready');if(c===null)return;try{await api('/api/loans/'+id+'/return',{method:'POST',body:JSON.stringify({comment,condition_status:c})});await refresh()}catch(x){alert(x.message)}};
+window.detail=async id=>{try{let [x,events]=await Promise.all([api('/api/equipment/'+id),api('/api/equipment/'+id+'/history')]);$('modtitle').textContent=x.name+' — history';$('modbody').innerHTML=`<p>${borrow(x.status)} ${cond(x.condition_status)}</p><p class="muted small">Brand ${esc(x.brand||'—')} · ${esc(x.regulator_connection==='ETRIER'?'Étrier':x.regulator_connection||'Connection n/a')} · Size ${esc(x.size||'—')}<br>Serial ${esc(x.serial_number||'—')} · QR DCM:${esc(x.qr_uuid)}</p><div class="form"><label>Condition<select id="newcond"><option value="ready" ${x.condition_status==='ready'?'selected':''}>Ready to use</option><option value="needs_repair" ${x.condition_status==='needs_repair'?'selected':''}>Needs repair</option><option value="in_revision" ${x.condition_status==='in_revision'?'selected':''}>In revision</option></select></label><label>Comment (required)<textarea id="condcomment" rows="2" placeholder="Describe inspection, damage or repair"></textarea></label><button id="savecond">Save condition and comment</button><label>Equipment status<select id="newstatus"><option value="available">In stock for borrowing</option><option value="in_revision">In revision</option><option value="reformed">Reformed</option><option value="stolen">Stolen</option><option value="sold">Sold</option><option value="recovered">Recovered</option></select></label><label>Status change comment<input id="statuscomment" value="Status updated"></label><button type="button" class="secondary" id="savestatus">Update status</button></div><hr style="border:0;border-top:1px solid var(--line);margin:16px 0"><h3>Event timeline</h3>${events.map(v=>`<div class="event"><b>${esc(v.event_type.replaceAll('_',' '))}</b><span class="muted small">${dt(v.occurred_at)}</span><div>${esc(v.comment)}</div></div>`).join('')||'<p class="muted">No history yet.</p>'}`;$('modal').classList.add('open');$('newstatus').value=x.status==='checked_out'?'available':x.status;$('savestatus').onclick=async()=>{try{await api('/api/equipment/'+id+'/status',{method:'PATCH',body:JSON.stringify({status:$('newstatus').value,comment:$('statuscomment').value})});await refresh();await detail(id)}catch(e){alert(e.message)}};$('savecond').onclick=async()=>{try{await api('/api/equipment/'+id+'/condition',{method:'PATCH',body:JSON.stringify({condition_status:$('newcond').value,comment:$('condcomment').value})});await refresh();await detail(id)}catch(e){alert(e.message)}}}catch(e){alert(e.message)}};
+$('fieldconfig').onclick=async()=>{let id=$('fieldcat').value;if(!id)return alert('Choose a category first');try{let defs=await getCategoryFields(id);$('modtitle').textContent='Configure category characteristics';$('modbody').innerHTML=`<p class="muted small">JSON field definitions. Types: text, number, date, boolean, select, textarea. Select options are stored in the options array.</p><textarea id="fieldjson" rows="14" style="width:100%;font-family:monospace">${esc(JSON.stringify(defs.map(({id,...f})=>f),null,2))}</textarea><div class="actions"><button id="savefields">Save fields</button></div><div class="notice" id="fieldnotice"></div>`;$('modal').classList.add('open');$('savefields').onclick=async()=>{try{let parsed=JSON.parse($('fieldjson').value);catFields[id]=await api('/api/categories/'+id+'/attributes',{method:'PUT',body:JSON.stringify(parsed)});if($('catselect').value===id)renderAttributeFields('dynamicfields',catFields[id]);msg('fieldnotice','Category fields saved.')}catch(e){msg('fieldnotice',e.message)}}}catch(e){alert(e.message)}};
 $('close').onclick=()=>$('modal').classList.remove('open');
 
 window.closeModal=()=>$('modal').classList.remove('open');
@@ -143,7 +149,7 @@ window.editEquipment=async id=>{
           <option value="ETRIER" ${x.regulator_connection==='ETRIER'?'selected':''}>Étrier</option>
         </select>
       </label>
-      <label id="editsizefield" hidden>Size<input name="size" maxlength="40" value="${esc(x.size||'')}"></label>
+      <label id="editsizefield" hidden>Size<input name="size" maxlength="40" value="${esc(x.size||'')}"></label><div id="editdynamicfields" class="form"></div><label>Maintenance responsible member<select name="responsible_member_id"><option value="">Not assigned</option>${mem.map(m=>`<option value="${m.id}" ${x.responsible_member_id===m.id?'selected':''}>${esc(m.full_name)}</option>`).join('')}</select></label><label>Characteristic date<input name="characteristic_date" type="date" value="${esc(x.characteristic_date||'')}"></label>
       <label>Serial number<input name="serial_number" value="${esc(x.serial_number||'')}"></label>
       <label>Description<textarea name="description" rows="2">${esc(x.description||'')}</textarea></label>
       <label>Comment (required, recorded in history)
@@ -159,14 +165,14 @@ window.editEquipment=async id=>{
   const toggle=clear=>{
     const opt=cat.selectedOptions[0],name=(opt?.textContent||'').toLowerCase();
     const isReg=/regulator/.test(name);
-    const isSized=/\b(bcds?|buoyancy|wetsuits?|wet suits?|drysuits?|dry suits?)\b/.test(name);
+    const isSized=/\b(bcds?|buoyancy|stabs?|gilets?|wetsuits?|wet suits?|drysuits?|dry suits?)\b/.test(name);
     $('editregulatorfield').hidden=!isReg;
     $('editsizefield').hidden=!isSized;
     if(clear&&!isReg)$('editregulatorfield').querySelector('select').value='';
     if(clear&&!isSized)$('editsizefield').querySelector('input').value='';
   };
-  cat.onchange=()=>toggle(true);
-  toggle(false);
+  cat.onchange=()=>{toggle(true);getCategoryFields(cat.value).then(d=>renderAttributeFields('editdynamicfields',d,{})).catch(e=>alert(e.message))};
+  toggle(false);getCategoryFields(cat.value).then(d=>renderAttributeFields('editdynamicfields',d,x.attributes||{})).catch(e=>alert(e.message));
   $('eqeditform').onsubmit=async e=>{
     e.preventDefault();
     const p=Object.fromEntries(new FormData(e.target));
@@ -175,7 +181,7 @@ window.editEquipment=async id=>{
     p.regulator_connection=p.regulator_connection||null;
     p.size=p.size||null;
     p.description=p.description||null;
-    p.serial_number=p.serial_number||null;
+    p.serial_number=p.serial_number||null;p.attributes=readAttributes(e.target);p.responsible_member_id=p.responsible_member_id||null;p.characteristic_date=p.characteristic_date||null;
     try{
       await api('/api/equipment/'+id,{method:'PUT',body:JSON.stringify(p)});
       closeModal();
@@ -194,9 +200,7 @@ window.editMember=async id=>{
       <label>Diving level<select name="diving_level" required>
         ${levels.map(l=>`<option ${m.diving_level===l?'selected':''}>${l}</option>`).join('')}
       </select></label>
-      <label class="check" style="display:flex;gap:8px;align-items:center">
-        <input type="checkbox" name="active" ${m.active?'checked':''} style="width:auto"> Active member
-      </label>
+      <label class="check" style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="active" ${m.active?'checked':''} style="width:auto"> Active member</label><label class="check" style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="tiv_qualified" ${m.tiv_qualified?'checked':''} style="width:auto"> Qualified TIV technician</label>
       <div class="actions">
         <button>Save changes</button>
         <button type="button" class="secondary" onclick="closeModal()">Cancel</button>
@@ -207,7 +211,7 @@ window.editMember=async id=>{
   $('memeditform').onsubmit=async e=>{
     e.preventDefault();
     const f=new FormData(e.target);
-    const p={full_name:f.get('full_name'),diving_level:f.get('diving_level'),active:f.get('active')==='on'};
+    const p={full_name:f.get('full_name'),diving_level:f.get('diving_level'),active:f.get('active')==='on',tiv_qualified:f.get('tiv_qualified')==='on'};
     try{
       await api('/api/members/'+id,{method:'PATCH',body:JSON.stringify(p)});
       closeModal();
@@ -224,13 +228,13 @@ refresh().catch(e=>alert('Unable to load application: '+e.message));
 
 pub async fn list_equipment(State(s):State<AppState>)->Result<Json<Vec<Equipment>>,AppError>{Ok(Json(sqlx::query_as::<_,Equipment>(&format!("{EQ_SELECT} ORDER BY e.name")).fetch_all(&s.db).await?))}
 pub async fn get_equipment(State(s):State<AppState>,Path(id):Path<Uuid>)->Result<Json<Equipment>,AppError>{Ok(Json(sqlx::query_as::<_,Equipment>(&format!("{EQ_SELECT} WHERE e.id=$1")).bind(id).fetch_optional(&s.db).await?.ok_or(AppError::NotFound)?))}
-pub async fn create_equipment(State(s):State<AppState>,Json(i):Json<NewEquipment>)->Result<(StatusCode,Json<Equipment>),AppError>{i.validate().map_err(|e|AppError::BadRequest(e.to_string()))?;if let Some(connection)=i.regulator_connection.as_deref(){if !["DIN","ETRIER"].contains(&connection){return Err(AppError::BadRequest("regulator_connection must be DIN or ETRIER".into()))}}let comment=i.comment.as_deref().unwrap_or("Equipment registered");check_comment(comment)?;let mut tx=s.db.begin().await?;let id:Uuid=sqlx::query_scalar("INSERT INTO equipment(name,category_id,brand,regulator_connection,size,description,serial_number) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id").bind(i.name.trim()).bind(i.category_id).bind(i.brand.as_deref().map(str::trim).filter(|v|!v.is_empty())).bind(i.regulator_connection.as_deref()).bind(i.size.as_deref().map(str::trim).filter(|v|!v.is_empty())).bind(i.description).bind(i.serial_number).fetch_one(&mut *tx).await?;sqlx::query("INSERT INTO equipment_events(equipment_id,event_type,to_state,comment) VALUES($1,'registered',jsonb_build_object('condition_status','ready','brand',$2,'regulator_connection',$3,'size',$4),$5)").bind(id).bind(i.brand.as_deref()).bind(i.regulator_connection.as_deref()).bind(i.size.as_deref()).bind(comment.trim()).execute(&mut *tx).await?;tx.commit().await?;let row=sqlx::query_as::<_,Equipment>(&format!("{EQ_SELECT} WHERE e.id=$1")).bind(id).fetch_one(&s.db).await?;Ok((StatusCode::CREATED,Json(row)))}
+pub async fn create_equipment(State(s):State<AppState>,Json(i):Json<NewEquipment>)->Result<(StatusCode,Json<Equipment>),AppError>{i.validate().map_err(|e|AppError::BadRequest(e.to_string()))?;if let Some(connection)=i.regulator_connection.as_deref(){if !["DIN","ETRIER"].contains(&connection){return Err(AppError::BadRequest("regulator_connection must be DIN or ETRIER".into()))}}let comment=i.comment.as_deref().unwrap_or("Equipment registered");check_comment(comment)?;let attributes=if i.attributes.is_object(){i.attributes.clone()}else{serde_json::json!({})};let mut tx=s.db.begin().await?;let id:Uuid=sqlx::query_scalar("INSERT INTO equipment(name,category_id,brand,regulator_connection,size,description,serial_number,attributes,responsible_member_id,characteristic_date) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id").bind(i.name.trim()).bind(i.category_id).bind(i.brand.as_deref().map(str::trim).filter(|v|!v.is_empty())).bind(i.regulator_connection.as_deref()).bind(i.size.as_deref().map(str::trim).filter(|v|!v.is_empty())).bind(i.description).bind(i.serial_number).bind(&attributes).bind(i.responsible_member_id).bind(i.characteristic_date).fetch_one(&mut *tx).await?;sqlx::query("INSERT INTO equipment_events(equipment_id,event_type,to_state,comment) VALUES($1,'registered',jsonb_build_object('condition_status','ready','brand',$2,'regulator_connection',$3,'size',$4),$5)").bind(id).bind(i.brand.as_deref()).bind(i.regulator_connection.as_deref()).bind(i.size.as_deref()).bind(comment.trim()).execute(&mut *tx).await?;tx.commit().await?;let row=sqlx::query_as::<_,Equipment>(&format!("{EQ_SELECT} WHERE e.id=$1")).bind(id).fetch_one(&s.db).await?;Ok((StatusCode::CREATED,Json(row)))}
 pub async fn list_categories(State(s):State<AppState>)->Result<Json<Vec<Category>>,AppError>{Ok(Json(sqlx::query_as::<_,Category>("SELECT id,name,description FROM equipment_categories ORDER BY name").fetch_all(&s.db).await?))}
 pub async fn create_category(State(s):State<AppState>,Json(i):Json<NewCategory>)->Result<(StatusCode,Json<Category>),AppError>{if i.name.trim().is_empty()||i.name.len()>100{return Err(AppError::BadRequest("Category name is required (max 100 characters)".into()))}let row=sqlx::query_as::<_,Category>("INSERT INTO equipment_categories(name,description) VALUES($1,$2) RETURNING id,name,description").bind(i.name.trim()).bind(i.description).fetch_one(&s.db).await?;Ok((StatusCode::CREATED,Json(row)))}
 pub async fn equipment_history(State(s):State<AppState>,Path(id):Path<Uuid>)->Result<Json<Vec<EquipmentEvent>>,AppError>{let exists:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM equipment WHERE id=$1)").bind(id).fetch_one(&s.db).await?;if !exists{return Err(AppError::NotFound)}Ok(Json(sqlx::query_as::<_,EquipmentEvent>("SELECT id,equipment_id,loan_id,event_type,from_state,to_state,comment,occurred_at FROM equipment_events WHERE equipment_id=$1 ORDER BY occurred_at DESC").bind(id).fetch_all(&s.db).await?))}
-pub async fn change_condition(State(s):State<AppState>,Path(id):Path<Uuid>,Json(i):Json<ConditionRequest>)->Result<Json<Equipment>,AppError>{check_comment(&i.comment)?;if !["ready","needs_repair"].contains(&i.condition_status.as_str()){return Err(AppError::BadRequest("condition_status must be ready or needs_repair".into()))}let mut tx=s.db.begin().await?;let old:Option<String>=sqlx::query_scalar("SELECT condition_status FROM equipment WHERE id=$1 FOR UPDATE").bind(id).fetch_optional(&mut *tx).await?;let old=old.ok_or(AppError::NotFound)?;let typ=if i.condition_status=="ready"{"maintenance_completed"}else{"maintenance_reported"};sqlx::query("UPDATE equipment SET condition_status=$1,updated_at=now() WHERE id=$2").bind(&i.condition_status).bind(id).execute(&mut *tx).await?;sqlx::query("INSERT INTO equipment_events(equipment_id,event_type,from_state,to_state,comment) VALUES($1,$2,jsonb_build_object('condition_status',$3),jsonb_build_object('condition_status',$4),$5)").bind(id).bind(typ).bind(old).bind(&i.condition_status).bind(i.comment.trim()).execute(&mut *tx).await?;tx.commit().await?;Ok(Json(sqlx::query_as::<_,Equipment>(&format!("{EQ_SELECT} WHERE e.id=$1")).bind(id).fetch_one(&s.db).await?))}
-pub async fn list_members(State(s):State<AppState>)->Result<Json<Vec<Member>>,AppError>{Ok(Json(sqlx::query_as::<_,Member>("SELECT id,full_name,diving_level,active,created_at FROM members ORDER BY full_name").fetch_all(&s.db).await?))}
-pub async fn create_member(State(s):State<AppState>,Json(i):Json<NewMember>)->Result<(StatusCode,Json<Member>),AppError>{i.validate().map_err(|e|AppError::BadRequest(e.to_string()))?;if !LEVELS.contains(&i.diving_level.as_str()){return Err(AppError::BadRequest("Invalid diving_level".into()))}let row=sqlx::query_as::<_,Member>("INSERT INTO members(full_name,diving_level) VALUES($1,$2) RETURNING id,full_name,diving_level,active,created_at").bind(i.full_name.trim()).bind(i.diving_level).fetch_one(&s.db).await?;Ok((StatusCode::CREATED,Json(row)))}
+pub async fn change_condition(State(s):State<AppState>,Path(id):Path<Uuid>,Json(i):Json<ConditionRequest>)->Result<Json<Equipment>,AppError>{check_comment(&i.comment)?;if !["ready","needs_repair","in_revision"].contains(&i.condition_status.as_str()){return Err(AppError::BadRequest("condition_status must be ready, needs_repair or in_revision".into()))}let mut tx=s.db.begin().await?;let old:Option<String>=sqlx::query_scalar("SELECT condition_status FROM equipment WHERE id=$1 FOR UPDATE").bind(id).fetch_optional(&mut *tx).await?;let old=old.ok_or(AppError::NotFound)?;let typ=if i.condition_status=="ready"{"maintenance_completed"}else{"maintenance_reported"};sqlx::query("UPDATE equipment SET condition_status=$1,status=CASE WHEN $1='in_revision' THEN 'in_revision' WHEN status='in_revision' AND $1='ready' THEN 'available' ELSE status END,updated_at=now() WHERE id=$2").bind(&i.condition_status).bind(id).execute(&mut *tx).await?;sqlx::query("INSERT INTO equipment_events(equipment_id,event_type,from_state,to_state,comment) VALUES($1,$2,jsonb_build_object('condition_status',$3),jsonb_build_object('condition_status',$4),$5)").bind(id).bind(typ).bind(old).bind(&i.condition_status).bind(i.comment.trim()).execute(&mut *tx).await?;tx.commit().await?;Ok(Json(sqlx::query_as::<_,Equipment>(&format!("{EQ_SELECT} WHERE e.id=$1")).bind(id).fetch_one(&s.db).await?))}
+pub async fn list_members(State(s):State<AppState>)->Result<Json<Vec<Member>>,AppError>{Ok(Json(sqlx::query_as::<_,Member>("SELECT id,full_name,diving_level,active,tiv_qualified,created_at FROM members ORDER BY full_name").fetch_all(&s.db).await?))}
+pub async fn create_member(State(s):State<AppState>,Json(i):Json<NewMember>)->Result<(StatusCode,Json<Member>),AppError>{i.validate().map_err(|e|AppError::BadRequest(e.to_string()))?;if !LEVELS.contains(&i.diving_level.as_str()){return Err(AppError::BadRequest("Invalid diving_level".into()))}let row=sqlx::query_as::<_,Member>("INSERT INTO members(full_name,diving_level,tiv_qualified) VALUES($1,$2,$3) RETURNING id,full_name,diving_level,active,tiv_qualified,created_at").bind(i.full_name.trim()).bind(i.diving_level).bind(i.tiv_qualified).fetch_one(&s.db).await?;Ok((StatusCode::CREATED,Json(row)))}
 pub async fn update_member(
     State(s): State<AppState>,
     Path(id): Path<Uuid>,
@@ -259,13 +263,15 @@ pub async fn update_member(
             "UPDATE members SET \
                 full_name   = COALESCE($1, full_name), \
                 diving_level = COALESCE($2, diving_level), \
-                active      = COALESCE($3, active) \
-             WHERE id=$4 \
-             RETURNING id, full_name, diving_level, active, created_at",
+                active      = COALESCE($3, active), \
+                tiv_qualified = COALESCE($4, tiv_qualified) \
+             WHERE id=$5 \
+             RETURNING id, full_name, diving_level, active, tiv_qualified, created_at",
         )
         .bind(name_clean)
         .bind(i.diving_level.as_deref())
         .bind(i.active)
+        .bind(i.tiv_qualified)
         .bind(id)
         .fetch_optional(&s.db)
         .await?
@@ -274,7 +280,7 @@ pub async fn update_member(
 }
 pub async fn list_loans(State(s):State<AppState>)->Result<Json<Vec<Loan>>,AppError>{Ok(Json(sqlx::query_as::<_,Loan>(&format!("{LOAN_SELECT} ORDER BY l.checked_out_at DESC")).fetch_all(&s.db).await?))}
 pub async fn checkout(State(s):State<AppState>,Json(i):Json<CheckoutRequest>)->Result<(StatusCode,Json<serde_json::Value>),AppError>{let mut ids=i.equipment_ids.unwrap_or_default();if let Some(id)=i.equipment_id{ids.push(id)}ids.sort();ids.dedup();if ids.is_empty(){return Err(AppError::BadRequest("Select at least one equipment item".into()))}if ids.len()>50{return Err(AppError::BadRequest("A checkout can contain at most 50 items".into()))}let comment=i.comment.as_deref().or(i.notes.as_deref()).unwrap_or("Equipment checked out");check_comment(comment)?;let mut tx=s.db.begin().await?;let active:Option<bool>=sqlx::query_scalar("SELECT active FROM members WHERE id=$1").bind(i.member_id).fetch_optional(&mut *tx).await?;if active!=Some(true){return Err(AppError::BadRequest("Member does not exist or is inactive".into()))}let group=Uuid::new_v4();let mut ids_created=Vec::new();for eid in ids{let state:Option<(String,String)>=sqlx::query_as("SELECT status,condition_status FROM equipment WHERE id=$1 FOR UPDATE").bind(eid).fetch_optional(&mut *tx).await?;let (borrow,condition)=state.ok_or(AppError::NotFound)?;if borrow!="available"{return Err(AppError::Conflict(format!("Equipment {eid} is already borrowed")))}if condition!="ready"{return Err(AppError::Conflict(format!("Equipment {eid} needs repair and cannot be borrowed")))}let lid:Uuid=sqlx::query_scalar("INSERT INTO loans(loan_group_id,equipment_id,member_id,due_at,notes) VALUES($1,$2,$3,$4,$5) RETURNING id").bind(group).bind(eid).bind(i.member_id).bind(i.due_at).bind(i.notes.as_deref()).fetch_one(&mut *tx).await?;sqlx::query("UPDATE equipment SET status='checked_out',updated_at=now() WHERE id=$1").bind(eid).execute(&mut *tx).await?;sqlx::query("INSERT INTO equipment_events(equipment_id,loan_id,event_type,from_state,to_state,comment) VALUES($1,$2,'checked_out',jsonb_build_object('status','available'),jsonb_build_object('status','checked_out','member_id',$3),$4)").bind(eid).bind(lid).bind(i.member_id).bind(comment.trim()).execute(&mut *tx).await?;ids_created.push(lid)}tx.commit().await?;let mut result=Vec::new();for lid in ids_created{result.push(sqlx::query_as::<_,Loan>(&format!("{LOAN_SELECT} WHERE l.id=$1")).bind(lid).fetch_one(&s.db).await?)}Ok((StatusCode::CREATED,Json(serde_json::json!({"loan_group_id":group,"loans":result}))))}
-pub async fn return_equipment(State(s):State<AppState>,Path(id):Path<Uuid>,body:Option<Json<ReturnRequest>>)->Result<Json<Loan>,AppError>{let i=body.map(|Json(v)|v).unwrap_or_default();let comment=i.comment.as_deref().unwrap_or("Returned; condition retained pending inspection");check_comment(comment)?;if let Some(c)=&i.condition_status{if !["ready","needs_repair"].contains(&c.as_str()){return Err(AppError::BadRequest("condition_status must be ready or needs_repair".into()))}}let mut tx=s.db.begin().await?;let row:Option<(Uuid,String)>=sqlx::query_as("SELECT l.equipment_id,e.condition_status FROM loans l JOIN equipment e ON e.id=l.equipment_id WHERE l.id=$1 AND l.returned_at IS NULL FOR UPDATE OF l,e").bind(id).fetch_optional(&mut *tx).await?;let (eid,old)=row.ok_or(AppError::NotFound)?;let new=i.condition_status.as_deref().unwrap_or(&old);sqlx::query("UPDATE loans SET returned_at=now() WHERE id=$1").bind(id).execute(&mut *tx).await?;sqlx::query("UPDATE equipment SET status='available',condition_status=$1,updated_at=now() WHERE id=$2").bind(new).bind(eid).execute(&mut *tx).await?;sqlx::query("INSERT INTO equipment_events(equipment_id,loan_id,event_type,from_state,to_state,comment) VALUES($1,$2,'returned',jsonb_build_object('status','checked_out','condition_status',$3),jsonb_build_object('status','available','condition_status',$4),$5)").bind(eid).bind(id).bind(&old).bind(new).bind(comment.trim()).execute(&mut *tx).await?;tx.commit().await?;Ok(Json(sqlx::query_as::<_,Loan>(&format!("{LOAN_SELECT} WHERE l.id=$1")).bind(id).fetch_one(&s.db).await?))}
+pub async fn return_equipment(State(s):State<AppState>,Path(id):Path<Uuid>,body:Option<Json<ReturnRequest>>)->Result<Json<Loan>,AppError>{let i=body.map(|Json(v)|v).unwrap_or_default();let comment=i.comment.as_deref().unwrap_or("Returned; condition retained pending inspection");check_comment(comment)?;if let Some(c)=&i.condition_status{if !["ready","needs_repair","in_revision"].contains(&c.as_str()){return Err(AppError::BadRequest("condition_status must be ready, needs_repair or in_revision".into()))}}let mut tx=s.db.begin().await?;let row:Option<(Uuid,String)>=sqlx::query_as("SELECT l.equipment_id,e.condition_status FROM loans l JOIN equipment e ON e.id=l.equipment_id WHERE l.id=$1 AND l.returned_at IS NULL FOR UPDATE OF l,e").bind(id).fetch_optional(&mut *tx).await?;let (eid,old)=row.ok_or(AppError::NotFound)?;let new=i.condition_status.as_deref().unwrap_or(&old);sqlx::query("UPDATE loans SET returned_at=now() WHERE id=$1").bind(id).execute(&mut *tx).await?;sqlx::query("UPDATE equipment SET status=CASE WHEN $1='in_revision' THEN 'in_revision' ELSE 'available' END,condition_status=$1,characteristic_date=CURRENT_DATE,updated_at=now() WHERE id=$2").bind(new).bind(eid).execute(&mut *tx).await?;sqlx::query("INSERT INTO equipment_events(equipment_id,loan_id,event_type,from_state,to_state,comment) VALUES($1,$2,'returned',jsonb_build_object('status','checked_out','condition_status',$3),jsonb_build_object('status',CASE WHEN $4='in_revision' THEN 'in_revision' ELSE 'available' END,'condition_status',$4),$5)").bind(eid).bind(id).bind(&old).bind(new).bind(comment.trim()).execute(&mut *tx).await?;tx.commit().await?;Ok(Json(sqlx::query_as::<_,Loan>(&format!("{LOAN_SELECT} WHERE l.id=$1")).bind(id).fetch_one(&s.db).await?))}
 
 pub async fn update_equipment(
     State(s): State<AppState>,
@@ -291,25 +297,26 @@ pub async fn update_equipment(
     }
     let comment = i.comment.as_deref().unwrap_or("Equipment details updated");
     check_comment(comment)?;
+    let attributes = if i.attributes.is_object() { i.attributes.clone() } else { serde_json::json!({}) };
 
     let mut tx = s.db.begin().await?;
 
     // Snapshot old values for the audit event (and to 404 cleanly).
-    let old: Option<(String, Option<Uuid>, Option<String>, Option<String>, Option<String>, Option<String>, Option<String>)> =
+    let old: Option<(String, Option<Uuid>, Option<String>, Option<String>, Option<String>, Option<String>, Option<String>, serde_json::Value, Option<Uuid>, Option<chrono::NaiveDate>)> =
         sqlx::query_as(
-            "SELECT name, category_id, brand, regulator_connection, size, description, serial_number \
+            "SELECT name, category_id, brand, regulator_connection, size, description, serial_number, attributes, responsible_member_id, characteristic_date \
              FROM equipment WHERE id=$1 FOR UPDATE",
         )
         .bind(id)
         .fetch_optional(&mut *tx)
         .await?;
-    let (old_name, old_cat, old_brand, old_conn, old_size, old_desc, old_serial) =
+    let (old_name, old_cat, old_brand, old_conn, old_size, old_desc, old_serial, old_attributes, old_responsible, old_characteristic_date) =
         old.ok_or(AppError::NotFound)?;
 
     sqlx::query(
         "UPDATE equipment SET name=$1, category_id=$2, brand=$3, regulator_connection=$4, \
-                            size=$5, description=$6, serial_number=$7, updated_at=now() \
-         WHERE id=$8",
+                            size=$5, description=$6, serial_number=$7, attributes=$8, responsible_member_id=$9, characteristic_date=$10, updated_at=now() \
+         WHERE id=$11",
     )
     .bind(i.name.trim())
     .bind(i.category_id)
@@ -318,6 +325,7 @@ pub async fn update_equipment(
     .bind(i.size.as_deref().map(str::trim).filter(|v| !v.is_empty()))
     .bind(i.description.as_deref())        // <-- was i.description
     .bind(i.serial_number.as_deref())      // <-- was i.serial_number
+    .bind(&attributes).bind(i.responsible_member_id).bind(i.characteristic_date)
     .bind(id)
     .execute(&mut *tx)
     .await?;
@@ -327,21 +335,22 @@ pub async fn update_equipment(
          VALUES($1,'note', \
                 jsonb_build_object('name',$2,'category_id',$3,'brand',$4, \
                                    'regulator_connection',$5,'size',$6,'description',$7, \
-                                   'serial_number',$8), \
-                jsonb_build_object('name',$9,'category_id',$10,'brand',$11, \
-                                   'regulator_connection',$12,'size',$13,'description',$14, \
-                                   'serial_number',$15), \
-                $16)",
+                                   'serial_number',$8,'attributes',$9,'responsible_member_id',$10,'characteristic_date',$11), \
+                jsonb_build_object('name',$12,'category_id',$13,'brand',$14, \
+                                   'regulator_connection',$15,'size',$16,'description',$17, \
+                                   'serial_number',$18,'attributes',$19,'responsible_member_id',$20,'characteristic_date',$21), \
+                $22)",
     )
     .bind(id)
     .bind(&old_name).bind(old_cat).bind(&old_brand).bind(&old_conn)
-    .bind(&old_size).bind(&old_desc).bind(&old_serial)
+    .bind(&old_size).bind(&old_desc).bind(&old_serial).bind(&old_attributes).bind(old_responsible).bind(old_characteristic_date)
     .bind(i.name.trim()).bind(i.category_id)
     .bind(i.brand.as_deref().map(str::trim).filter(|v| !v.is_empty()))
     .bind(i.regulator_connection.as_deref())
     .bind(i.size.as_deref().map(str::trim).filter(|v| !v.is_empty()))
     .bind(i.description.as_deref())        // <-- was i.description
     .bind(i.serial_number.as_deref())      // <-- was i.serial_number
+    .bind(&attributes).bind(i.responsible_member_id.bind(i.characteristic_date)
     .bind(comment.trim())
     .execute(&mut *tx)
     .await?;
@@ -354,6 +363,48 @@ pub async fn update_equipment(
             .fetch_one(&s.db)
             .await?,
     ))
+}
+
+
+
+#[derive(Debug, Deserialize)] pub struct EquipmentStatusRequest { pub status:String, pub comment:String }
+pub async fn change_equipment_status(State(s):State<AppState>,Path(id):Path<Uuid>,Json(i):Json<EquipmentStatusRequest>) -> Result<Json<Equipment>,AppError> {
+    check_comment(&i.comment)?;
+    if !["available","in_revision","reformed","stolen","sold","recovered"].contains(&i.status.as_str()) { return Err(AppError::BadRequest("Invalid equipment status".into())); }
+    let mut tx=s.db.begin().await?;
+    let old:Option<String>=sqlx::query_scalar("SELECT status FROM equipment WHERE id=$1 AND NOT EXISTS(SELECT 1 FROM loans WHERE equipment_id=$1 AND returned_at IS NULL) FOR UPDATE").bind(id).fetch_optional(&mut *tx).await?;
+    let old=old.ok_or_else(||AppError::Conflict("Equipment is missing or currently checked out".into()))?;
+    sqlx::query("UPDATE equipment SET status=$1,updated_at=now() WHERE id=$2").bind(&i.status).bind(id).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO equipment_events(equipment_id,event_type,from_state,to_state,comment) VALUES($1,'condition_changed',jsonb_build_object('status',$2),jsonb_build_object('status',$3),$4)").bind(id).bind(old).bind(&i.status).bind(i.comment.trim()).execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(Json(sqlx::query_as::<_,Equipment>(&format!("{EQ_SELECT} WHERE e.id=$1")).bind(id).fetch_one(&s.db).await?))
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct CategoryAttributeDefinition { pub id: Option<Uuid>, pub field_key: String, pub label: String, pub field_type: String, #[serde(default = "empty_json_array")] pub options: serde_json::Value, #[serde(default)] pub required: bool, #[serde(default)] pub position: i32 }
+
+fn empty_json_array() -> serde_json::Value { serde_json::Value::Array(Vec::new()) }
+
+pub async fn list_category_attributes(State(s):State<AppState>, Path(category_id):Path<Uuid>) -> Result<Json<Vec<CategoryAttributeDefinition>>,AppError> {
+    let rows = sqlx::query_as::<_, (Uuid,String,String,String,serde_json::Value,bool,i32)>("SELECT id,field_key,label,field_type,options,required,position FROM category_attribute_definitions WHERE category_id=$1 ORDER BY position,label")
+        .bind(category_id).fetch_all(&s.db).await?;
+    Ok(Json(rows.into_iter().map(|(id,field_key,label,field_type,options,required,position)| CategoryAttributeDefinition { id:Some(id),field_key,label,field_type,options,required,position }).collect()))
+}
+
+pub async fn replace_category_attributes(State(s):State<AppState>, Path(category_id):Path<Uuid>, Json(fields):Json<Vec<CategoryAttributeDefinition>>) -> Result<Json<Vec<CategoryAttributeDefinition>>,AppError> {
+    if fields.len()>100 { return Err(AppError::BadRequest("At most 100 fields per category".into())); }
+    let exists:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM equipment_categories WHERE id=$1)").bind(category_id).fetch_one(&s.db).await?;
+    if !exists { return Err(AppError::NotFound); }
+    let mut tx=s.db.begin().await?;
+    sqlx::query("DELETE FROM category_attribute_definitions WHERE category_id=$1").bind(category_id).execute(&mut *tx).await?;
+    for (idx,f) in fields.iter().enumerate() {
+        let key=f.field_key.trim(); let label=f.label.trim();
+        if key.is_empty() || label.is_empty() || key.len()>80 || label.len()>120 || !["text","number","date","boolean","select","textarea"].contains(&f.field_type.as_str()) { return Err(AppError::BadRequest("Invalid category field definition".into())); }
+        sqlx::query("INSERT INTO category_attribute_definitions(category_id,field_key,label,field_type,options,required,position) VALUES($1,$2,$3,$4,$5,$6,$7)")
+            .bind(category_id).bind(key).bind(label).bind(&f.field_type).bind(&f.options).bind(f.required).bind(if f.position==0 {idx as i32} else {f.position}).execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
+    list_category_attributes(State(s),Path(category_id)).await
 }
 
 #[cfg(test)] mod tests {use super::*;#[test]fn allowed_levels_are_fixed(){assert_eq!(LEVELS.len(),12);assert!(!LEVELS.contains(&"N5"));}#[test]fn qr_prefix_is_stable(){assert_eq!(format!("DCM:{}",Uuid::nil()),"DCM:00000000-0000-0000-0000-000000000000");}}
