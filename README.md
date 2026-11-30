@@ -37,11 +37,17 @@ Diving Club Manager brings these activities together in a single application, he
   - DIN
   - Étrier
 - Store sizes for BCDs and wetsuits.
-- Track equipment condition:
-  - Ready
-  - Needs repair
+- Track equipment condition and lifecycle status:
+  - Ready, needs repair, in revision
+  - Reformed, stolen, sold, recovered (not borrowable)
+- Configure per-category characteristics for cylinders, regulators and BCDs/stabs.
+- Record cylinder TIV details, test dates, repairs and FFESSM database status.
+- Assign maintenance-responsible members and flag TIV-qualified members.
+- Filter inventory by category and size and sort it in either direction.
 
 ### 📦 Equipment loans
+- Find members with case-insensitive name autocomplete.
+- Review a multi-item checkout before confirming it.
 - Check equipment out to club members.
 - Include multiple items in a single loan.
 - Record checkout and expected return dates.
@@ -76,7 +82,7 @@ Diving Club Manager brings these activities together in a single application, he
 
 ## 🔐 Privacy and deployment security
 
-The application retains members' names and internal UUIDs because they are needed for club operations. It does **not** collect or store member email addresses or phone numbers after migration `0004_member_contact_privacy.sql` has been applied. Home addresses and dates of birth are not part of the member form.
+The application retains members' names and internal UUIDs because they are needed for club operations. It does **not** collect or store member email addresses or phone numbers in this version. Home addresses and dates of birth are not part of the member form.
 
 The Excel export includes member names but excludes email addresses, phone numbers, loan free-text notes and equipment-history comments. Free-text comments entered in the application can still contain personal information, so do not put contact details, medical information or other sensitive data in comments.
 
@@ -89,9 +95,9 @@ Deployment safeguards:
 - Keep database backups private and remove old backups and exports securely when no longer needed.
 - Use `RUST_LOG=warn` in production and avoid logging request bodies or personal data.
 
-### Existing installations
+### Database initialization
 
-The new migration drops only the `email` and `phone` columns. It preserves member names, member UUIDs, diving levels, equipment and loan relationships. Take a protected backup before upgrading. The migration is destructive for those contact columns; if you need them for any lawful reason, export and protect them separately before applying it.
+The consolidated initial migration is designed for a **brand-new PostgreSQL database**. This feature update adds equipment characteristics, category field definitions, TIV qualification, and additional equipment statuses to that initial schema. Since this project is being initialized from scratch, create an empty database before the first start; do not apply this initial migration over an existing schema.
 
 ## 🚀 Getting started
 
@@ -215,3 +221,14 @@ Add the project's chosen open-source license here before publishing or redistrib
 Made with ❤️ and Rust, for the people who make diving clubs work.
 
 **Less paperwork. Better equipment tracking. More time underwater.**
+
+## Equipment characteristics and TIV follow-up
+
+The initial migration creates the three standard equipment families (`Bouteille`, `Détendeur`, `Stab`) and their editable characteristic templates. Category characteristics are stored as JSON on each equipment item; field definitions are stored in `category_attribute_definitions` and can be read or replaced through:
+
+- `GET /api/categories/:id/attributes`
+- `PUT /api/categories/:id/attributes` (send an array of `{ field_key, label, field_type, options, required, position }`)
+
+Supported field types are `text`, `number`, `date`, `boolean`, `select`, and `textarea`. The dashboard includes an editor for these definitions. Equipment status now includes `in_revision`, `reformed`, `stolen`, `sold`, and `recovered`; only `available` equipment in `ready` condition can be checked out. Returning an item records the characteristic date. Members can be marked as TIV-qualified and assigned as equipment maintenance contacts.
+
+This project uses a consolidated initial migration intended for a brand-new database. For this feature branch, create a fresh database before starting the application so the updated initial schema and default category templates are applied.
