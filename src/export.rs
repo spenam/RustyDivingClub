@@ -120,18 +120,21 @@ pub async fn export_workbook(db: &PgPool) -> Result<Response, AppError> {
           "to_state_json","occurred_at"], history)?;
 
     let tiv_inspections = json_rows(db, r#"
-        SELECT jsonb_build_array(id::text, equipment_id::text, inspection_date::text,
-            val_mp_bar::text, gauge_pressure_indication::text,
-            second_stage_hose_first_stage, second_stage_hose_second_stage,
-            ds_hose_first_stage, ds_hose_ds, octopus_hose_first_stage,
-            octopus_hose_octopus, gauge_hose_first_stage, gauge_hose_gauge,
-            ffessm_database_ok::text, tiv_technician, post_tiv_status,
-            external_repairs, internal_repairs, octo_hook::text,
-            functional_dumps::text, fen_stop_functional::text, marking_ok::text,
-            general_condition, holds_pressure_30min::text, comments,
-            status_after_tiv, created_at::text, updated_at::text) AS data
-        FROM equipment_tiv_inspections
-        ORDER BY equipment_id, inspection_date, created_at, id
+        SELECT jsonb_build_array(i.id::text, i.equipment_id::text, i.inspection_date::text,
+            r.val_mp_bar::text, r.gauge_pressure_indication::text,
+            r.second_stage_hose_first_stage, r.second_stage_hose_second_stage,
+            r.ds_hose_first_stage, r.ds_hose_ds, r.octopus_hose_first_stage,
+            r.octopus_hose_octopus, r.gauge_hose_first_stage, r.gauge_hose_gauge,
+            c.ffessm_database_ok::text, c.tiv_technician, c.post_tiv_status,
+            c.external_repairs, c.internal_repairs, s.octo_hook::text,
+            s.functional_dumps::text, s.fen_stop_functional::text, s.marking_ok::text,
+            s.general_condition, s.holds_pressure_30min::text, i.comments,
+            i.status_after_tiv, i.created_at::text, i.updated_at::text) AS data
+        FROM equipment_tiv_inspections i
+        LEFT JOIN equipment_tiv_regulator_details r ON r.inspection_id=i.id
+        LEFT JOIN equipment_tiv_cylinder_details c ON c.inspection_id=i.id
+        LEFT JOIN equipment_tiv_stab_details s ON s.inspection_id=i.id
+        ORDER BY i.equipment_id, i.inspection_date, i.created_at, i.id
     "#).await?;
     add_sheet(&mut workbook, "TIV History",
         &["tiv_id","equipment_id","inspection_date","val_mp_bar",
