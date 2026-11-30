@@ -170,7 +170,7 @@ CREATE TABLE equipment_events (
     loan_id      UUID REFERENCES loans(id),
     event_type   TEXT NOT NULL CHECK (event_type IN (
         'registered','checked_out','returned',
-        'condition_changed','maintenance_reported','maintenance_completed','note'
+        'condition_changed','status_changed','maintenance_reported','maintenance_completed','note'
     )),
     from_state   JSONB,
     to_state     JSONB,
