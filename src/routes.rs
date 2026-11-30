@@ -153,11 +153,243 @@ pub async fn dashboard(State(s):State<AppState>)->Result<Html<String>,AppError>{
  ].iter().map(|(name,(total,in_stock,on_loan_revision,needs_repair,awaiting_review))|format!("<tr><th>{name}</th><td>{total}</td><td>{in_stock}</td><td>{on_loan_revision}</td><td>{needs_repair}</td><td>{awaiting_review}</td></tr>")).collect::<String>();
  let levels=LEVELS.iter().map(|x|format!("<option value=\"{x}\">{x}</option>")).collect::<String>();
  let apnea_levels=APNEA_LEVELS.iter().map(|x|format!("<option value=\"{x}\">{x}</option>")).collect::<String>();
- let html=r###"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Diving Club Manager</title><style>
+let html=r###"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Diving Club Manager</title><style>
 :root{--bg:#071923;--p:#102936;--line:#254655;--txt:#edf7fa;--muted:#91abb7;--mint:#64e0c0;--warn:#ffc66d;--red:#ff8989}*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 85% -10%,#174052 0,transparent 38%),var(--bg);color:var(--txt);font:14px/1.5 system-ui,sans-serif}.shell{max-width:1400px;margin:auto;padding:28px 22px 55px}.top,.head,.tools,.actions{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.top{margin-bottom:24px}.eyebrow{color:var(--mint);font-size:11px;letter-spacing:.15em;font-weight:800}h1{margin:3px 0;font-size:32px}h2{font-size:18px;margin:0}.muted{color:var(--muted)}.stats{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:18px}.class-stats{grid-template-columns:repeat(4,1fr);margin-top:-6px}.class-stats .stat strong{font-size:24px}.stat,.panel{background:linear-gradient(145deg,#153443,#0d232f);border:1px solid var(--line);border-radius:15px;padding:17px;box-shadow:0 10px 30px #0002}.stat strong{display:block;font-size:29px}.stat small{color:var(--muted)}.tabs{display:flex;gap:8px;margin-bottom:15px;flex-wrap:wrap}.tab,button{border:0;border-radius:9px;padding:10px 14px;background:var(--mint);color:#06232b;font-weight:800;cursor:pointer}.tab{background:#102936;color:#c5d8df;border:1px solid var(--line)}.tab.active{background:var(--mint);color:#06232b}.view{display:none}.view.active{display:block}.layout{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(280px,.8fr);gap:15px;align-items:start}.panel{margin-bottom:15px}.head{margin-bottom:14px}input,select,textarea{width:100%;min-width:0;background:#091f2a;color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:10px;font:inherit}label{display:grid;gap:5px;color:#c4d7de;font-size:12px;flex:1;min-width:125px}[hidden]{display:none!important}.form{display:grid;gap:10px}.form-section{border:1px solid var(--line);border-radius:10px;padding:12px}.form-section h3{margin:0 0 9px;font-size:14px;color:var(--mint)}.formrow{display:flex;gap:8px;align-items:end;flex-wrap:wrap}.tablewrap{overflow:auto}table{width:100%;border-collapse:collapse;white-space:nowrap}th{text-align:left;color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.1em;padding:10px;border-bottom:1px solid var(--line)}td{padding:11px 9px;border-bottom:1px solid #24425088}.badge{display:inline-block;border-radius:7px;padding:3px 7px;font-size:11px;font-weight:800;background:#1b3b49}.good{background:#16483e;color:#8ef0d3}.bad{background:#55343a;color:#ffb0b0}.warn{background:#55472e;color:#ffdc9c}.secondary{background:#1b3b49;color:#d8e8ed;border:1px solid var(--line)}.notice{color:var(--mint);font-size:12px;min-height:18px}.empty{text-align:center;color:var(--muted);padding:25px}.checks{display:grid;grid-template-columns:repeat(2,1fr);gap:7px;max-height:200px;overflow:auto}.check{display:flex;gap:7px;align-items:center;background:#091f2a;padding:8px;border-radius:8px}.check input{width:auto}.modal{display:none;position:fixed;inset:0;background:#000b;place-items:center;padding:16px}.modal.open{display:grid}.modalbox{background:#102936;border:1px solid var(--line);border-radius:15px;padding:20px;width:min(900px,100%);max-height:90vh;overflow:auto}.event{border-left:2px solid #4b9d8d;padding:0 0 13px 12px;margin-left:6px}.event strong{display:block}.small{font-size:11px}@media(max-width:900px){.layout{grid-template-columns:1fr}.stats{grid-template-columns:repeat(3,1fr)}.class-stats{grid-template-columns:repeat(2,1fr)}}@media(max-width:600px){.shell{padding:18px 12px}.stats{grid-template-columns:repeat(2,1fr)}}
 .export-btn{display:inline-flex;align-items:center;justify-content:center;padding:11px 18px;border-radius:9px;background:var(--mint);color:#06232b;font-weight:800;text-decoration:none;border:1px solid var(--mint)}
 .export-btn:hover{background:#a0f5df;transform:translateY(-1px)}
-</style></head><body><main class="shell"><header class="top"><div><div class="eyebrow">DIVING CLUB / OPERATIONS</div><h1>Diving Club Manager</h1><div class="muted">Equipment, members and lending in one place.</div></div><a href="/api/export.xlsx" class="export-btn">↓ Export Excel backup </a><span class="badge good">Local workspace</span></header>
+
+/* Mobile-first refinements: keep the desktop interface and all existing behaviour. */
+:root{color-scheme:dark;--safe-bottom:env(safe-area-inset-bottom,0px)}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{min-width:320px;overflow-x:hidden}
+button,input,select,textarea,a{touch-action:manipulation}
+button,.export-btn{min-height:44px}
+input,select,textarea{min-height:44px;font-size:16px}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+.panel,.stat{min-width:0}
+.tablewrap{-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
+.tools{min-width:0}
+.tools>*{max-width:100%}
+.modal{z-index:20}
+.modalbox{overscroll-behavior:contain}
+@media(max-width:900px){
+  .layout{grid-template-columns:minmax(0,1fr)}
+  .layout>aside{order:2}
+  .layout>article{order:1}
+  .head{align-items:flex-start}
+  .tools{width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .tools input,.tools select{width:100%!important}
+}
+@media(max-width:600px){
+  .shell{padding:16px 12px calc(28px + var(--safe-bottom))}
+  .top{align-items:flex-start;gap:10px;margin-bottom:16px}
+  .top>div{width:100%}
+  h1{font-size:clamp(25px,7vw,31px);line-height:1.15}
+  h2{font-size:17px}
+  .top .export-btn{flex:1 1 100%;width:100%}
+  .top>.badge{align-self:flex-start}
+  .stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:12px}
+  .stat{padding:12px;border-radius:12px}
+  .stat strong{font-size:24px;line-height:1.2}
+  .stat small{font-size:11px}
+  .class-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .panel{padding:13px;border-radius:13px}
+  .tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;position:sticky;top:0;z-index:10;padding:7px 0;margin:0 0 10px;background:var(--bg)}
+  .tab{padding:10px 5px;min-width:0;font-size:12px;line-height:1.2}
+  .head{gap:10px}
+  .tools{grid-template-columns:1fr 1fr;gap:7px}
+  .formrow{align-items:stretch}
+  .formrow label{min-width:100%;}
+  .formrow button{width:100%}
+  .form-section{padding:10px}
+  .checks{grid-template-columns:1fr;max-height:240px}
+  .check{min-height:44px;padding:10px}
+  .actions{align-items:stretch}
+  .actions button{flex:1 1 100%}
+  /* Turn dense data tables into readable, labelled cards on small screens. */
+  .tablewrap{overflow:visible}
+  .tablewrap table,.tablewrap tbody{display:block;width:100%}
+  .tablewrap thead{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+  .tablewrap tbody tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px;margin:0 0 10px;padding:8px 11px;background:#091f2a;border:1px solid var(--line);border-radius:11px;white-space:normal}
+  .tablewrap tbody td{display:flex;flex-direction:column;justify-content:center;min-width:0;padding:8px 0;border:0;border-bottom:1px solid #24425066;white-space:normal;overflow-wrap:anywhere;font-size:13px}
+  .tablewrap tbody td::before{display:block;margin-bottom:3px;color:var(--muted);font-size:9px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
+  #eqrows tr td:nth-child(1){grid-column:1/-1}
+  #eqrows tr td:nth-child(1)::before{content:'Equipment'}
+  #eqrows tr td:nth-child(2)::before{content:'Category'}
+  #eqrows tr td:nth-child(3)::before{content:'Borrowing'}
+  #eqrows tr td:nth-child(4)::before{content:'Condition'}
+  #eqrows tr td:nth-child(5)::before{content:'Latest TIV'}
+  #eqrows tr td:nth-child(6)::before{content:'Borrower'}
+  #eqrows tr td:nth-child(7){grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:8px;padding-top:10px;border-bottom:0}
+  #eqrows tr td:nth-child(7)::before{content:none}
+  #eqrows tr td:nth-child(7) button{width:100%;padding:10px 6px;font-size:12px}
+  #loanrows tr td:nth-child(1)::before{content:'Item'}
+  #loanrows tr td:nth-child(2)::before{content:'Member'}
+  #loanrows tr td:nth-child(3)::before{content:'Checked out'}
+  #loanrows tr td:nth-child(4)::before{content:'Due date'}
+  #loanrows tr td:nth-child(5)::before{content:'Returned'}
+  #loanrows tr td:nth-child(6){grid-column:1/-1;border-bottom:0;padding-top:10px}
+  #loanrows tr td:nth-child(6)::before{content:none}
+  #loanrows tr td:nth-child(6) button{width:100%}
+  #mrows tr td:nth-child(1){grid-column:1/-1}
+  #mrows tr td:nth-child(1)::before{content:'Member'}
+  #mrows tr td:nth-child(2)::before{content:'Diving level'}
+  #mrows tr td:nth-child(3)::before{content:'Apnea level'}
+  #mrows tr td:nth-child(4)::before{content:'Material team'}
+  #mrows tr td:nth-child(5)::before{content:'TIV qualification'}
+  #mrows tr td:nth-child(6)::before{content:'Status'}
+  #mrows tr td:nth-child(7){grid-column:1/-1;border-bottom:0;padding-top:10px}
+  #mrows tr td:nth-child(7)::before{content:none}
+  #mrows tr td:nth-child(7) button{width:100%}
+  #mrows select{min-width:0;width:100%;font-size:14px;padding:8px 5px}
+  /* The category summary has many columns: keep it horizontally scrollable. */
+  .panel .tablewrap:has(tbody:not(#eqrows):not(#loanrows):not(#mrows)){overflow-x:auto}
+  .panel .tablewrap:has(tbody:not(#eqrows):not(#loanrows):not(#mrows)) table{display:table;min-width:620px}
+  .panel .tablewrap:has(tbody:not(#eqrows):not(#loanrows):not(#mrows)) thead{position:static;width:auto;height:auto;margin:0;overflow:visible;clip:auto}
+  .panel .tablewrap:has(tbody:not(#eqrows):not(#loanrows):not(#mrows)) tbody{display:table-row-group}
+  .panel .tablewrap:has(tbody:not(#eqrows):not(#loanrows):not(#mrows)) tr{display:table-row;background:transparent;border:0;padding:0}
+  .panel .tablewrap:has(tbody:not(#eqrows):not(#loanrows):not(#mrows)) td{display:table-cell;padding:10px;white-space:nowrap}
+  .panel .tablewrap:has(tbody:not(#eqrows):not(#loanrows):not(#mrows)) td::before{content:none}
+  .modal{align-items:end;padding:0}
+  .modalbox{width:100%;max-height:92dvh;border-radius:18px 18px 0 0;padding:16px 13px calc(16px + var(--safe-bottom));border-bottom:0}
+}
+@media(max-width:380px){
+  .tools{grid-template-columns:1fr}
+  .tab{font-size:11px}
+  .tablewrap tbody tr{grid-template-columns:minmax(0,1fr)}
+  #eqrows tr td:nth-child(1),#eqrows tr td:nth-child(7),#loanrows tr td:nth-child(6),#mrows tr td:nth-child(1),#mrows tr td:nth-child(7){grid-column:1}
+  #eqrows tr td:nth-child(7){grid-template-columns:1fr 1fr}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{transition:none!important;animation:none!important}}
+
+
+
+/* Visual direction: practical dive-log interface, inspired by deep water, sea glass and chart markings. */
+:root{
+  --bg:#081b27;
+  --p:#102b39;
+  --line:#294653;
+  --txt:#e8f0ed;
+  --muted:#9aafb3;
+  --mint:#79c7b5;
+  --warn:#d9b879;
+  --red:#d98b83;
+  --ocean:#163b4b;
+  --sand:#d6c6a5;
+}
+body{background:var(--bg);font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;letter-spacing:.005em}
+.shell{max-width:1460px}
+.top{padding:0 0 18px;border-bottom:1px solid var(--line);margin-bottom:20px}
+.eyebrow{color:var(--mint);font-size:10px;letter-spacing:.18em;font-weight:750}
+.eyebrow span{color:var(--sand);padding:0 4px}
+h1{font-size:clamp(27px,3vw,34px);font-weight:680;letter-spacing:-.04em;line-height:1.12}
+h2{font-size:16px;font-weight:650;letter-spacing:-.015em}
+h3{letter-spacing:.01em}
+.stat,.panel{background:var(--p);border:1px solid var(--line);border-radius:8px;box-shadow:none}
+.stat{padding:15px 16px;position:relative}
+.stat:before{content:"";position:absolute;left:0;top:12px;bottom:12px;width:2px;background:var(--mint);opacity:.8}
+.stat strong{font-size:27px;font-weight:650;letter-spacing:-.035em;font-variant-numeric:tabular-nums}
+.stat small{font-size:11px;letter-spacing:.035em;text-transform:uppercase}
+.panel{padding:18px}
+.tabs{gap:0;border-bottom:1px solid var(--line);margin:2px 0 16px}
+.tab{border-radius:0;background:transparent;color:var(--muted);border:0;border-bottom:2px solid transparent;padding:12px 18px;font-size:13px;font-weight:650}
+.tab.active{background:transparent;color:var(--txt);border-bottom-color:var(--mint)}
+button,.export-btn{border-radius:6px;background:var(--mint);color:#08232d;font-weight:700;box-shadow:none;transition:background .15s ease,border-color .15s ease}
+button:hover,.export-btn:hover{background:#91d6c5;transform:none}
+.secondary{background:#173746;color:#dce8e4;border:1px solid #365563}
+.secondary:hover{background:#204657}
+.export-btn{padding:10px 15px;border:1px solid var(--mint);font-size:12px;text-decoration:none}
+input,select,textarea{background:#0b2230;border:1px solid #34515d;border-radius:6px;color:var(--txt)}
+input::placeholder,textarea::placeholder{color:#718b94}
+input:hover,select:hover,textarea:hover{border-color:#52717a}
+input:focus,select:focus,textarea:focus{border-color:var(--mint);outline:2px solid #79c7b526;outline-offset:1px}
+label{color:#c6d5d2;font-size:12px;font-weight:550}
+.form-section{border:1px solid var(--line);border-radius:6px;background:#0d2532}
+.form-section h3{color:var(--mint);font-size:12px;text-transform:uppercase;letter-spacing:.09em}
+th{color:#a7bdbe;font-size:10px;letter-spacing:.11em;border-bottom-color:#3a5964}
+td{border-bottom-color:#294653;font-size:13px}
+tbody tr:hover td{background:#17374655}
+.badge{border-radius:4px;background:#1a3b49;color:#c5d8d5;font-size:10px;letter-spacing:.025em}
+.good{background:#1b4842;color:#a6dfd0}
+.bad{background:#4b302f;color:#e8aaa1}
+.warn{background:#493f2d;color:#e4ca94}
+.notice{color:var(--mint)}
+.check{background:#0b2230;border:1px solid #294653;border-radius:6px}
+.modal{background:#031019d9;backdrop-filter:blur(3px)}
+.modalbox{background:#102b39;border:1px solid #3a5964;border-radius:9px;box-shadow:0 18px 60px #0008}
+.event{border-left-color:var(--mint)}
+.empty{color:var(--muted)}
+.export-btn:focus-visible,button:focus-visible{outline-color:var(--sand)}
+@media(max-width:600px){
+  .top{padding-bottom:14px}
+  .panel{padding:13px}
+  .tabs{border-bottom:1px solid var(--line);gap:0}
+  .tab{font-size:11px;padding:12px 3px}
+  .stat{border-radius:6px;padding:11px 12px}
+  .stat strong{font-size:23px}
+  .tablewrap tbody tr{background:#0b2532;border:1px solid #294653;border-radius:7px;box-shadow:none}
+  .tablewrap tbody td:before{color:#8eaaaF;font-size:9px;letter-spacing:.09em}
+  .modal{padding:0;align-items:end}
+  .modalbox{border-radius:12px 12px 0 0;border-bottom:0;padding:17px 14px calc(17px + var(--safe-bottom));max-height:92vh}
+}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important}}
+
+
+
+/* Light-water palette: airy, calm and practical, with readable ink contrast. */
+:root{
+  color-scheme:light;
+  --bg:#f2f8f7;
+  --p:#ffffff;
+  --line:#d5e5e2;
+  --txt:#18343b;
+  --muted:#668087;
+  --mint:#2d8b7b;
+  --warn:#a86b24;
+  --red:#b65350;
+  --ocean:#dcefeb;
+  --sand:#c49a62;
+}
+body{background:var(--bg);color:var(--txt)}
+.stat,.panel{background:#fff;border-color:var(--line);box-shadow:0 2px 8px #214a4510}
+.stat:before{background:var(--mint)}
+.eyebrow{color:#287d70}
+.eyebrow span{color:#b18a55}
+.muted{color:var(--muted)}
+.tab{color:#668087}
+.tab.active{color:#1e665c;border-bottom-color:#3a9b89}
+button,.export-btn{background:#347f75;color:#fff;border-color:#347f75}
+button:hover,.export-btn:hover{background:#286d64;color:#fff}
+.secondary{background:#edf5f3;color:#315b5a;border:1px solid #cbded9}
+.secondary:hover{background:#e2efeb}
+input,select,textarea{background:#fbfdfc;border:1px solid #cbded9;color:#18343b}
+input::placeholder,textarea::placeholder{color:#8aa0a2}
+input:hover,select:hover,textarea:hover{border-color:#86b5aa}
+input:focus,select:focus,textarea:focus{border-color:#398f80;outline:2px solid #398f8020;outline-offset:1px}
+label{color:#49666b}
+.form-section{border-color:var(--line);background:#f8fbfa}
+.form-section h3{color:#347f75}
+th{color:#668087;border-bottom-color:var(--line)}
+td{border-bottom-color:#e4eeeb}
+tbody tr:hover td{background:#f2f8f6}
+.badge{background:#eaf2f0;color:#49666b}
+.good{background:#e1f3eb;color:#287252}
+.bad{background:#fae9e7;color:#a34340}
+.warn{background:#fff2dc;color:#94601f}
+.notice{color:#287d70}
+.check{background:#f7fbfa;border:1px solid var(--line)}
+.modal{background:#18343b66;backdrop-filter:blur(3px)}
+.modalbox{background:#fff;border-color:var(--line);box-shadow:0 16px 48px #173a351f}
+.event{border-left-color:#58a99a}
+.empty{color:var(--muted)}
+.export-btn:focus-visible,button:focus-visible{outline-color:#c49a62}
+@media(max-width:600px){
+  .tabs{background:var(--bg);border-bottom-color:var(--line)}
+  .tablewrap tbody tr{background:#fff;border-color:var(--line)}
+  .tablewrap tbody td:before{color:#668087}
+}
+
+</style></head><body><main class="shell"><header class="top"><div><div class="eyebrow">DIVE CLUB <span aria-hidden="true">/</span> EQUIPMENT &amp; OPERATIONS</div><h1>Diving Club Manager</h1><div class="muted">Equipment register, member records and loan tracking.</div></div><a href="/api/export.xlsx" class="export-btn">↓ Export Excel backup </a><span class="badge good">Local workspace</span></header>
 <section class="stats"><div class="stat"><small>Active members</small><strong>__MEMBERS__</strong></div><div class="stat"><small>In stock</small><strong>__READY__</strong></div><div class="stat"><small>Open item loans</small><strong>__LOANS__</strong></div><div class="stat"><small>Needs repair</small><strong>__REPAIR__</strong></div><div class="stat"><small>Total equipment</small><strong>__EQ__</strong></div></section>
 <section class="panel"><div class="head"><div><h2>Equipment by category</h2><span class="muted small">Needs repair is a condition and may overlap with items in revision.</span></div></div><div class="tablewrap"><table><thead><tr><th>Category</th><th>Total</th><th>In stock</th><th>On loan / in revision</th><th>Needs repair</th><th>Awaiting review</th></tr></thead><tbody>__CATEGORY_STATS__</tbody></table></div></section>
 <nav class="tabs"><button class="tab active" data-view="equipment">Equipment</button><button class="tab" data-view="loans">Loans & returns</button><button class="tab" data-view="members">Members</button></nav>
