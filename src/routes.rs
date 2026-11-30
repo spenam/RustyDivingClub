@@ -1,18 +1,23 @@
-use axum::{extract::{Path, State}, http::StatusCode, response::Html, Json};
+use axum::{extract::{Multipart, Path, State}, http::StatusCode, response::Html, Json};
+use calamine::{open_workbook_auto_from_rs, Reader};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
+use std::{collections::HashMap, io::Cursor};
+use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 use uuid::Uuid;
 use validator::Validate;
 use crate::{error::AppError, state::AppState};
 
 const LEVELS: [&str;12] = ["N1","PN1","N2","PN2","N3","PN3","N4","PN4","E1","E2","E3","E4"];
+const APNEA_LEVELS: [&str;7] = ["Débutant","Apnéiste (Indoor Freediver 1*)","Apnéiste en eau libre (Outdoor Freediver 1*)","Apnéiste confirmé (Indoor Freediver 2*)","MEF1","MEF2","IE2"];
+const MAX_MEMBER_IMPORT_BYTES: usize = 10 * 1024 * 1024;
 const EQ_SELECT: &str = "SELECT e.id,e.qr_uuid,e.category_id,c.name category_name,e.name,e.brand,e.regulator_connection,e.size,e.description,e.serial_number,e.attributes,e.responsible_member_id,e.characteristic_date,e.status,e.condition_status,e.created_at,e.updated_at,l.member_id current_member_id,m.full_name current_member_name,l.checked_out_at current_checked_out_at,l.due_at,t.status_after_tiv tiv_status,t.post_tiv_status FROM equipment e LEFT JOIN equipment_categories c ON c.id=e.category_id LEFT JOIN loans l ON l.equipment_id=e.id AND l.returned_at IS NULL LEFT JOIN members m ON m.id=l.member_id LEFT JOIN latest_equipment_tiv t ON t.equipment_id=e.id";
 const LOAN_SELECT: &str = "SELECT l.id,l.loan_group_id,l.equipment_id,e.name equipment_name,l.member_id,m.full_name member_name,l.checked_out_at,l.due_at,l.returned_at,l.notes FROM loans l JOIN equipment e ON e.id=l.equipment_id JOIN members m ON m.id=l.member_id";
 const TIV_SELECT: &str = "SELECT i.id,i.equipment_id,i.inspection_date,r.val_mp_bar,r.gauge_pressure_indication,r.second_stage_hose_first_stage,r.second_stage_hose_second_stage,r.ds_hose_first_stage,r.ds_hose_ds,r.octopus_hose_first_stage,r.octopus_hose_octopus,r.gauge_hose_first_stage,r.gauge_hose_gauge,c.ffessm_database_ok,c.tiv_technician,c.post_tiv_status,c.external_repairs,c.internal_repairs,s.octo_hook,s.functional_dumps,s.fen_stop_functional,s.marking_ok,s.general_condition,s.holds_pressure_30min,i.comments,i.status_after_tiv,i.entry_type,i.created_at FROM equipment_tiv_inspections i LEFT JOIN equipment_tiv_regulator_details r ON r.inspection_id=i.id LEFT JOIN equipment_tiv_cylinder_details c ON c.inspection_id=i.id LEFT JOIN equipment_tiv_stab_details s ON s.inspection_id=i.id";
 
 #[derive(Debug,Serialize,FromRow)] pub struct Equipment { pub id:Uuid,pub qr_uuid:Uuid,pub category_id:Option<Uuid>,pub category_name:Option<String>,pub name:String,pub brand:Option<String>,pub regulator_connection:Option<String>,pub size:Option<String>,pub description:Option<String>,pub serial_number:Option<String>,pub attributes:serde_json::Value,pub responsible_member_id:Option<Uuid>,pub characteristic_date:Option<chrono::NaiveDate>,pub status:String,pub condition_status:String,pub created_at:DateTime<Utc>,pub updated_at:DateTime<Utc>,pub current_member_id:Option<Uuid>,pub current_member_name:Option<String>,pub current_checked_out_at:Option<DateTime<Utc>>,pub due_at:Option<NaiveDate>,pub tiv_status:Option<String>,pub post_tiv_status:Option<String> }
-#[derive(Debug,Serialize,FromRow)] pub struct Member { pub id:Uuid,pub full_name:String,pub diving_level:Option<String>,pub active:bool,pub material:bool,pub tiv_qualified:bool,pub created_at:DateTime<Utc> }
+#[derive(Debug,Serialize,FromRow)] pub struct Member { pub id:Uuid,pub full_name:String,pub diving_level:Option<String>,pub apnea_level:Option<String>,pub active:bool,pub material:bool,pub tiv_qualified:bool,pub created_at:DateTime<Utc> }
 #[derive(Debug,Serialize,FromRow)] pub struct Loan { pub id:Uuid,pub loan_group_id:Uuid,pub equipment_id:Uuid,pub equipment_name:String,pub member_id:Uuid,pub member_name:String,pub checked_out_at:DateTime<Utc>,pub due_at:Option<NaiveDate>,pub returned_at:Option<DateTime<Utc>>,pub notes:Option<String> }
 #[derive(Debug,Serialize,FromRow)] pub struct EquipmentEvent { pub id:Uuid,pub equipment_id:Uuid,pub loan_id:Option<Uuid>,pub event_type:String,pub from_state:Option<serde_json::Value>,pub to_state:Option<serde_json::Value>,pub comment:String,pub occurred_at:DateTime<Utc> }
 #[derive(Debug,Serialize,FromRow)] pub struct Category { pub id:Uuid,pub name:String,pub description:Option<String> }
@@ -35,11 +40,12 @@ pub struct UpdateEquipment {
     pub comment: Option<String>,
 }
 #[derive(Debug,Deserialize)] pub struct NewCategory { pub name:String,pub description:Option<String> }
-#[derive(Debug,Deserialize,Validate)] pub struct NewMember { #[validate(length(min=1,max=160))] pub full_name:String,pub diving_level:String,#[serde(default)] pub material:bool,#[serde(default)] pub tiv_qualified:bool }
+#[derive(Debug,Deserialize,Validate)] pub struct NewMember { #[validate(length(min=1,max=160))] pub full_name:String,pub diving_level:String,#[serde(default)] pub apnea_level:Option<String>,#[serde(default)] pub material:bool,#[serde(default)] pub tiv_qualified:bool }
 #[derive(Debug, Deserialize, Default)]
 pub struct UpdateMember {
     pub full_name: Option<String>,
     pub diving_level: Option<String>,
+    pub apnea_level: Option<String>,
     pub active: Option<bool>,
     pub material: Option<bool>,
     pub tiv_qualified: Option<bool>,
@@ -145,7 +151,8 @@ pub async fn dashboard(State(s):State<AppState>)->Result<Html<String>,AppError>{
  let category_stats=[
   ("Détendeurs",regulators),("Stabs",stabs),("Bouteilles",cylinders),("Others",other_equipment)
  ].iter().map(|(name,(total,in_stock,on_loan_revision,needs_repair,awaiting_review))|format!("<tr><th>{name}</th><td>{total}</td><td>{in_stock}</td><td>{on_loan_revision}</td><td>{needs_repair}</td><td>{awaiting_review}</td></tr>")).collect::<String>();
- let levels=LEVELS.iter().map(|x|format!("<option>{x}</option>")).collect::<String>();
+ let levels=LEVELS.iter().map(|x|format!("<option value=\"{x}\">{x}</option>")).collect::<String>();
+ let apnea_levels=APNEA_LEVELS.iter().map(|x|format!("<option value=\"{x}\">{x}</option>")).collect::<String>();
  let html=r###"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Diving Club Manager</title><style>
 :root{--bg:#071923;--p:#102936;--line:#254655;--txt:#edf7fa;--muted:#91abb7;--mint:#64e0c0;--warn:#ffc66d;--red:#ff8989}*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 85% -10%,#174052 0,transparent 38%),var(--bg);color:var(--txt);font:14px/1.5 system-ui,sans-serif}.shell{max-width:1400px;margin:auto;padding:28px 22px 55px}.top,.head,.tools,.actions{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.top{margin-bottom:24px}.eyebrow{color:var(--mint);font-size:11px;letter-spacing:.15em;font-weight:800}h1{margin:3px 0;font-size:32px}h2{font-size:18px;margin:0}.muted{color:var(--muted)}.stats{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:18px}.class-stats{grid-template-columns:repeat(4,1fr);margin-top:-6px}.class-stats .stat strong{font-size:24px}.stat,.panel{background:linear-gradient(145deg,#153443,#0d232f);border:1px solid var(--line);border-radius:15px;padding:17px;box-shadow:0 10px 30px #0002}.stat strong{display:block;font-size:29px}.stat small{color:var(--muted)}.tabs{display:flex;gap:8px;margin-bottom:15px;flex-wrap:wrap}.tab,button{border:0;border-radius:9px;padding:10px 14px;background:var(--mint);color:#06232b;font-weight:800;cursor:pointer}.tab{background:#102936;color:#c5d8df;border:1px solid var(--line)}.tab.active{background:var(--mint);color:#06232b}.view{display:none}.view.active{display:block}.layout{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(280px,.8fr);gap:15px;align-items:start}.panel{margin-bottom:15px}.head{margin-bottom:14px}input,select,textarea{width:100%;min-width:0;background:#091f2a;color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:10px;font:inherit}label{display:grid;gap:5px;color:#c4d7de;font-size:12px;flex:1;min-width:125px}[hidden]{display:none!important}.form{display:grid;gap:10px}.form-section{border:1px solid var(--line);border-radius:10px;padding:12px}.form-section h3{margin:0 0 9px;font-size:14px;color:var(--mint)}.formrow{display:flex;gap:8px;align-items:end;flex-wrap:wrap}.tablewrap{overflow:auto}table{width:100%;border-collapse:collapse;white-space:nowrap}th{text-align:left;color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.1em;padding:10px;border-bottom:1px solid var(--line)}td{padding:11px 9px;border-bottom:1px solid #24425088}.badge{display:inline-block;border-radius:7px;padding:3px 7px;font-size:11px;font-weight:800;background:#1b3b49}.good{background:#16483e;color:#8ef0d3}.bad{background:#55343a;color:#ffb0b0}.warn{background:#55472e;color:#ffdc9c}.secondary{background:#1b3b49;color:#d8e8ed;border:1px solid var(--line)}.notice{color:var(--mint);font-size:12px;min-height:18px}.empty{text-align:center;color:var(--muted);padding:25px}.checks{display:grid;grid-template-columns:repeat(2,1fr);gap:7px;max-height:200px;overflow:auto}.check{display:flex;gap:7px;align-items:center;background:#091f2a;padding:8px;border-radius:8px}.check input{width:auto}.modal{display:none;position:fixed;inset:0;background:#000b;place-items:center;padding:16px}.modal.open{display:grid}.modalbox{background:#102936;border:1px solid var(--line);border-radius:15px;padding:20px;width:min(900px,100%);max-height:90vh;overflow:auto}.event{border-left:2px solid #4b9d8d;padding:0 0 13px 12px;margin-left:6px}.event strong{display:block}.small{font-size:11px}@media(max-width:900px){.layout{grid-template-columns:1fr}.stats{grid-template-columns:repeat(3,1fr)}.class-stats{grid-template-columns:repeat(2,1fr)}}@media(max-width:600px){.shell{padding:18px 12px}.stats{grid-template-columns:repeat(2,1fr)}}
 .export-btn{display:inline-flex;align-items:center;justify-content:center;padding:11px 18px;border-radius:9px;background:var(--mint);color:#06232b;font-weight:800;text-decoration:none;border:1px solid var(--mint)}
@@ -157,10 +164,11 @@ pub async fn dashboard(State(s):State<AppState>)->Result<Html<String>,AppError>{
 <section class="view active" id="equipment"><div class="layout"><article class="panel"><div class="head"><div><h2>Equipment inventory</h2><span class="muted small">Search to inspect an item or record a TIV.</span></div><div class="tools"><input id="eqsearch" placeholder="Search…" style="width:160px"><select id="eqfilter" style="width:150px"><option value="">All statuses</option><option value="available">In stock</option><option value="checked_out">Borrowed</option><option value="in_revision">In revision</option><option value="needs_repair">Needs repair</option><option value="awaiting_review">Awaiting review</option></select><select id="eqcategory" style="width:145px"><option value="">All categories</option></select><select id="eqsize" style="width:110px"><option value="">All sizes</option></select><select id="eqsort" style="width:125px"><option value="asc">Name A–Z</option><option value="desc">Name Z–A</option></select></div></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Category</th><th>Borrowing</th><th>Condition</th><th>Latest TIV</th><th>Borrower</th><th></th></tr></thead><tbody id="eqrows"></tbody></table></div></article>
 <aside class="panel"><h2>Register equipment</h2><form id="eqform" class="form" style="margin-top:12px"><div class="form-section"><h3>Basic details</h3><div class="form"><label>Name<input name="name" id="eqname" required></label><label>Category<select name="category_id" id="catselect"><option value="">No category</option></select></label><label>Brand<input name="brand" placeholder="e.g. Aqualung, Scubapro"></label></div></div><div class="form-section"><h3>Category characteristics</h3><div class="form"><label id="regulatorfield" hidden>Regulator connection<select name="regulator_connection"><option value="">Not specified</option><option value="DIN">DIN</option><option value="ETRIER">Étrier</option></select></label><label id="sizefield" hidden>Size<input name="size" placeholder="e.g. XS, M, L, XL"></label><div id="dynamicfields" class="form"><span class="muted small">Choose a category to see its characteristics.</span></div></div></div><div class="form-section"><h3>Identification and maintenance</h3><div class="form"><label>Serial number<input name="serial_number"></label><label>Characteristic date<input name="characteristic_date" type="date"></label><label>Maintenance responsible member<select name="responsible_member_id" id="responsiblemember"><option value="">Not assigned</option></select></label></div></div><div class="form-section"><h3>Notes</h3><div class="form"><label>Description<textarea name="description" rows="2"></textarea></label><label>Comment<input name="comment" required value="New item registered"></label></div></div><button>Add equipment</button><div class="notice" id="eqnotice"></div></form><hr style="border:0;border-top:1px solid var(--line);margin:17px 0"><h2 style="font-size:15px">Add category</h2><form id="catform" class="formrow" style="margin-top:9px"><label>Name<input name="name" required placeholder="e.g. Regulators"></label><button>Add</button></form><div class="formrow"><label>Configure category fields<select id="fieldcat"><option value="">Choose category…</option></select></label><button type="button" class="secondary" id="fieldconfig">Edit fields</button></div><div class="notice" id="catnotice"></div></aside></div></section>
 <section class="view" id="loans"><div class="layout"><article class="panel"><div class="head"><h2>Loan register</h2><select id="loanfilter" style="width:150px"><option value="open">Open loans</option><option value="all">All loans</option><option value="overdue">Overdue</option></select></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Member</th><th>Checked out</th><th>Due</th><th>Returned</th><th></th></tr></thead><tbody id="loanrows"></tbody></table></div></article><aside class="panel"><h2>Check out items</h2><form id="checkoutform" class="form" style="margin-top:12px"><label>Member<input id="membersearch" list="memberoptions" autocomplete="off" placeholder="Start typing a member name…" required><datalist id="memberoptions"></datalist><input type="hidden" name="member_id" id="memberselect"></label><label>Equipment category<select id="checkoutcategory"><option value="">All categories</option></select></label><label>Available items (select multiple)<div id="checkitems" class="checks"></div></label><label>Due date (optional)<input name="due_at" type="date"></label><label>Comment<input name="comment" required value="Equipment issued"></label><button type="button" id="reviewcheckout">Review selected items</button><div id="checkoutreview" class="notice"></div><button id="confirmcheckout" hidden>Confirm checkout</button><div id="loannotice" class="notice"></div></form></aside></div></section>
-<section class="view" id="members"><div class="layout"><article class="panel"><div class="head"><h2>Member directory</h2><input id="msearch" placeholder="Search members…" style="max-width:190px"></div><div class="tablewrap"><table><thead><tr><th>Member</th><th>Level</th><th>Material team</th><th>TIV qualification</th><th>Status</th><th></th></tr></thead><tbody id="mrows"></tbody></table></div></article><aside class="panel"><h2>Add member</h2><form id="mform" class="form" style="margin-top:12px"><label>Full name<input name="full_name" id="mname" required></label><p class="muted small">Only the member name and diving qualification are stored. Contact details are not collected.</p><label>Diving level<select name="diving_level" required><option value="">Choose…</option>__LEVELS__</select></label><label class="check"><input type="checkbox" name="material" style="width:auto"> Material team member</label><label class="check"><input type="checkbox" name="tiv_qualified" style="width:auto"> Qualified TIV technician</label><button>Add member</button><div class="notice" id="mnotice"></div></form></aside></div></section>
+<section class="view" id="members"><div class="layout"><article class="panel"><div class="head"><h2>Member directory</h2><input id="msearch" placeholder="Search members…" style="max-width:190px"></div><form id="memberimportform" class="form" style="margin-bottom:14px"><label>Import member spreadsheet (.xlsx, .xls, .xlsb, .ods)<input type="file" name="file" accept=".xlsx,.xls,.xlsb,.ods" required></label><div class="muted small">Required columns: Nom adhérent, Prénom adhérent, Niveau FFESSM Plongée, Niveau FFESSM d'apnée. Other qualifications are ignored. Existing members are matched by name; recognized levels fill only missing values.</div><button>Import spreadsheet</button><div class="notice" id="memberimportnotice"></div></form><div class="tablewrap"><table><thead><tr><th>Member</th><th>Diving level</th><th>Apnea level</th><th>Material team</th><th>TIV qualification</th><th>Status</th><th></th></tr></thead><tbody id="mrows"></tbody></table></div></article><aside class="panel"><h2>Add member</h2><form id="mform" class="form" style="margin-top:12px"><label>Full name<input name="full_name" id="mname" required></label><p class="muted small">Only the member name and qualifications are stored. Contact details are not collected.</p><label>Diving level<select name="diving_level"><option value="">Not set</option>__LEVELS__</select></label><label>Apnea level<select name="apnea_level"><option value="">Not set</option>__APNEA_LEVELS__</select></label><label class="check"><input type="checkbox" name="material" style="width:auto"> Material team member</label><label class="check"><input type="checkbox" name="tiv_qualified" style="width:auto"> Qualified TIV technician</label><button>Add member</button><div class="notice" id="mnotice"></div></form></aside></div></section>
 </main><div class="modal" id="modal"><div class="modalbox"><div class="head"><h2 id="modtitle">Equipment history</h2><button class="secondary" id="close">Close</button></div><div id="modbody"></div></div></div>
 <script>
 const levels=['N1','PN1','N2','PN2','N3','PN3','N4','PN4','E1','E2','E3','E4'];
+const apneaLevels=['Débutant','Apnéiste (Indoor Freediver 1*)','Apnéiste en eau libre (Outdoor Freediver 1*)','Apnéiste confirmé (Indoor Freediver 2*)','MEF1','MEF2','IE2'];
 let eq=[],mem=[],loans=[],cats=[],catFields={},selectedCheckoutItems=new Set();
 const $=x=>document.getElementById(x);
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -168,7 +176,9 @@ const dt=x=>x?new Date(x).toLocaleString():'—';
 const dateOnly=x=>x?new Date(`${x}T00:00:00`).toLocaleDateString():'—';
 const localDateKey=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
 async function api(url,o={}){
-  const r=await fetch(url,{...o,headers:{'Content-Type':'application/json',...(o.headers||{})}});
+  const headers={...(o.headers||{})};
+  if(!(o.body instanceof FormData))headers['Content-Type']=headers['Content-Type']||'application/json';
+  const r=await fetch(url,{...o,headers});
   const text=await r.text();
   let data=null;
   if(text){
@@ -250,12 +260,13 @@ function renderMem(){
   $('mrows').innerHTML=mem.filter(x=>x.full_name.toLowerCase().includes(q)).map(x=>`
     <tr>
       <td><b>${esc(x.full_name)}</b></td>
-      <td><select class="lvl" data-id="${x.id}">${levels.map(l=>`<option ${x.diving_level===l?'selected':''}>${l}</option>`).join('')}</select></td>
+      <td><select class="memberlevel" data-field="diving_level" data-id="${x.id}"><option value="" ${!x.diving_level?'selected':''}>—</option>${levels.map(l=>`<option value="${l}" ${x.diving_level===l?'selected':''}>${l}</option>`).join('')}</select></td>
+      <td><select class="memberlevel" data-field="apnea_level" data-id="${x.id}"><option value="" ${!x.apnea_level?'selected':''}>—</option>${apneaLevels.map(l=>`<option value="${esc(l)}" ${x.apnea_level===l?'selected':''}>${esc(l)}</option>`).join('')}</select></td>
       <td>${x.material?'<span class="badge good">Material</span>':'—'}</td>
       <td>${x.tiv_qualified?'<span class="badge good">Qualified TIV technician</span>':'—'}</td>
       <td>${x.active?'Active':'Inactive'}</td>
       <td><button class="secondary" onclick="editMember('${x.id}')">Edit</button></td>
-    </tr>`).join('')||'<tr><td colspan="6" class="empty">No members.</td></tr>';
+    </tr>`).join('')||'<tr><td colspan="7" class="empty">No members.</td></tr>';
 }
 
 function renderLoans(){const f=$('loanfilter').value,today=localDateKey();const overdue=x=>x.due_at&&x.due_at<today;const a=loans.filter(x=>f==='all'||(f==='open'&&!x.returned_at)||(f==='overdue'&&!x.returned_at&&overdue(x)));$('loanrows').innerHTML=a.map(x=>`<tr><td>${esc(x.equipment_name)}<div class="muted small">Group ${x.loan_group_id.slice(0,8)}</div></td><td>${esc(x.member_name)}</td><td>${dt(x.checked_out_at)}</td><td>${dateOnly(x.due_at)}${!x.returned_at&&overdue(x)?' <span class="badge bad">Overdue</span>':''}</td><td>${dt(x.returned_at)}</td><td>${x.returned_at?'':`<button onclick="returnItem('${x.id}')">Return</button>`}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">No loans found.</td></tr>'}
@@ -273,7 +284,23 @@ $('loanfilter').onchange=renderLoans;
 $('eqform').onsubmit=async e=>{e.preventDefault();let p=Object.fromEntries(new FormData(e.target));p.category_id=p.category_id||null;p.brand=p.brand||null;p.regulator_connection=p.regulator_connection||null;p.size=p.size||null;p.description=p.description||null;p.serial_number=p.serial_number||null;p.attributes=readAttributes(e.target);p.responsible_member_id=p.responsible_member_id||null;p.characteristic_date=p.characteristic_date||null;try{await api('/api/equipment',{method:'POST',body:JSON.stringify(p)});e.target.reset();msg('eqnotice','Equipment registered.');await refresh()}catch(x){msg('eqnotice',x.message)}};
 $('catform').onsubmit=async e=>{e.preventDefault();try{await api('/api/categories',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});e.target.reset();msg('catnotice','Category added.');await refresh()}catch(x){msg('catnotice',x.message)}};
 $('mform').onsubmit=async e=>{e.preventDefault();let p=Object.fromEntries(new FormData(e.target));p.material=e.target.elements.material.checked;p.tiv_qualified=e.target.elements.tiv_qualified.checked;try{await api('/api/members',{method:'POST',body:JSON.stringify(p)});e.target.reset();msg('mnotice','Member added.');await refresh()}catch(x){msg('mnotice',x.message)}};
-$('mrows').onchange=async e=>{if(!e.target.matches('.lvl'))return;try{await api('/api/members/'+e.target.dataset.id,{method:'PATCH',body:JSON.stringify({diving_level:e.target.value})});let m=mem.find(x=>x.id===e.target.dataset.id);if(m)m.diving_level=e.target.value}catch(x){alert(x.message)}};
+$('memberimportform').onsubmit=async e=>{
+  e.preventDefault();
+  try{
+    const r=await api('/api/members/import',{method:'POST',body:new FormData(e.target)});
+    msg('memberimportnotice',`Imported ${r.imported}; skipped duplicates ${r.duplicates}; skipped incomplete rows ${r.skipped}. Updated existing members: ${r.updated}. Unknown diving levels left blank: ${r.unknown_diving_levels}; unknown apnea levels left blank: ${r.unknown_apnea_levels}.`);
+    e.target.reset();
+    await refresh();
+  }catch(x){msg('memberimportnotice',x.message)}
+};
+$('mrows').onchange=async e=>{
+  if(!e.target.matches('.memberlevel'))return;
+  const field=e.target.dataset.field,id=e.target.dataset.id,value=e.target.value;
+  try{
+    await api('/api/members/'+id,{method:'PATCH',body:JSON.stringify({[field]:value})});
+    const m=mem.find(x=>x.id===id);if(m)m[field]=value||null;
+  }catch(x){alert(x.message);renderMem()}
+};
 let checkoutReviewed=false;
 $('checkitems').onchange=()=>{checkoutReviewed=false;$('confirmcheckout').hidden=true;$('checkoutreview').textContent=''};
 $('checkitems').addEventListener('change',e=>{
@@ -531,8 +558,13 @@ window.editMember=async id=>{
   $('modbody').innerHTML=`
     <form id="memeditform" class="form">
       <label>Full name<input name="full_name" required maxlength="160" value="${esc(m.full_name)}"></label>
-      <label>Diving level<select name="diving_level" required>
-        ${levels.map(l=>`<option ${m.diving_level===l?'selected':''}>${l}</option>`).join('')}
+      <label>Diving level<select name="diving_level">
+        <option value="" ${!m.diving_level?'selected':''}>Not set</option>
+        ${levels.map(l=>`<option value="${l}" ${m.diving_level===l?'selected':''}>${l}</option>`).join('')}
+      </select></label>
+      <label>Apnea level<select name="apnea_level">
+        <option value="" ${!m.apnea_level?'selected':''}>Not set</option>
+        ${apneaLevels.map(l=>`<option value="${esc(l)}" ${m.apnea_level===l?'selected':''}>${esc(l)}</option>`).join('')}
       </select></label>
       <label class="check" style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="active" ${m.active?'checked':''} style="width:auto"> Active member</label><label class="check" style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="material" ${m.material?'checked':''} style="width:auto"> Material team member</label><label class="check" style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="tiv_qualified" ${m.tiv_qualified?'checked':''} style="width:auto"> Qualified TIV technician</label>
       <div class="actions">
@@ -545,7 +577,7 @@ window.editMember=async id=>{
   $('memeditform').onsubmit=async e=>{
     e.preventDefault();
     const f=new FormData(e.target);
-    const p={full_name:f.get('full_name'),diving_level:f.get('diving_level'),active:f.get('active')==='on',material:f.get('material')==='on',tiv_qualified:f.get('tiv_qualified')==='on'};
+    const p={full_name:f.get('full_name'),diving_level:f.get('diving_level'),apnea_level:f.get('apnea_level'),active:f.get('active')==='on',material:f.get('material')==='on',tiv_qualified:f.get('tiv_qualified')==='on'};
     try{
       await api('/api/members/'+id,{method:'PATCH',body:JSON.stringify(p)});
       closeModal();
@@ -556,7 +588,7 @@ window.editMember=async id=>{
 
 refresh().catch(e=>alert('Unable to load application: '+e.message));
 </script></body></html>"###;
- let html=html.replace("__MEMBERS__",&members.to_string()).replace("__READY__",&ready.to_string()).replace("__LOANS__",&loans.to_string()).replace("__REPAIR__",&repair.to_string()).replace("__EQ__",&eq.to_string()).replace("__CATEGORY_STATS__",&category_stats).replace("__LEVELS__",&levels);
+ let html=html.replace("__MEMBERS__",&members.to_string()).replace("__READY__",&ready.to_string()).replace("__LOANS__",&loans.to_string()).replace("__REPAIR__",&repair.to_string()).replace("__EQ__",&eq.to_string()).replace("__CATEGORY_STATS__",&category_stats).replace("__LEVELS__",&levels).replace("__APNEA_LEVELS__",&apnea_levels);
  Ok(Html(html))
 }
 
@@ -739,8 +771,259 @@ pub async fn change_condition(
             .await?,
     ))
 }
-pub async fn list_members(State(s):State<AppState>)->Result<Json<Vec<Member>>,AppError>{Ok(Json(sqlx::query_as::<_,Member>("SELECT id,full_name,diving_level,active,material,tiv_qualified,created_at FROM members ORDER BY full_name").fetch_all(&s.db).await?))}
-pub async fn create_member(State(s):State<AppState>,Json(i):Json<NewMember>)->Result<(StatusCode,Json<Member>),AppError>{i.validate().map_err(|e|AppError::BadRequest(e.to_string()))?;if !LEVELS.contains(&i.diving_level.as_str()){return Err(AppError::BadRequest("Invalid diving_level".into()))}let row=sqlx::query_as::<_,Member>("INSERT INTO members(full_name,diving_level,material,tiv_qualified) VALUES($1,$2,$3,$4) RETURNING id,full_name,diving_level,active,material,tiv_qualified,created_at").bind(i.full_name.trim()).bind(i.diving_level).bind(i.material).bind(i.tiv_qualified).fetch_one(&s.db).await?;Ok((StatusCode::CREATED,Json(row)))}
+fn canonical_diving_level(value: &str) -> Option<&'static str> {
+    LEVELS.iter().copied().find(|level| level.eq_ignore_ascii_case(value.trim()))
+}
+
+fn normalized_value(value: &str) -> String {
+    value
+        .nfkd()
+        .filter(|character| !is_combining_mark(*character))
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
+fn canonical_apnea_level(value: &str) -> Option<&'static str> {
+    let normalized = normalized_value(value);
+    APNEA_LEVELS
+        .iter()
+        .copied()
+        .find(|level| normalized_value(level) == normalized)
+}
+
+fn normalized_member_name(value: &str) -> String {
+    normalized_value(value)
+}
+
+#[derive(Debug)]
+struct ImportedMember {
+    full_name: String,
+    diving_level: Option<String>,
+    apnea_level: Option<String>,
+}
+
+#[derive(Debug, Default)]
+struct ParsedMemberWorkbook {
+    members: Vec<ImportedMember>,
+    skipped: usize,
+    unknown_diving_levels: usize,
+    unknown_apnea_levels: usize,
+}
+
+#[derive(Debug, Serialize)]
+pub struct MemberImportSummary {
+    imported: usize,
+    duplicates: usize,
+    skipped: usize,
+    updated: usize,
+    unknown_diving_levels: usize,
+    unknown_apnea_levels: usize,
+}
+
+#[derive(Debug, FromRow)]
+struct ImportExistingMember {
+    id: Uuid,
+    full_name: String,
+    diving_level: Option<String>,
+    apnea_level: Option<String>,
+}
+
+fn parse_member_workbook(bytes: &[u8]) -> Result<ParsedMemberWorkbook, AppError> {
+    let mut workbook = open_workbook_auto_from_rs(Cursor::new(bytes))
+        .map_err(|error| AppError::BadRequest(format!("Cannot read spreadsheet: {error}")))?;
+    let range = workbook
+        .worksheet_range_at(0)
+        .ok_or_else(|| AppError::BadRequest("Spreadsheet has no worksheets".into()))?
+        .map_err(|error| AppError::BadRequest(format!("Cannot read worksheet: {error}")))?;
+    let headers: Vec<String> = range
+        .rows()
+        .next()
+        .ok_or_else(|| AppError::BadRequest("Spreadsheet is empty".into()))?
+        .iter()
+        .map(|cell| normalized_value(cell.to_string().trim_start_matches('\u{feff}')))
+        .collect();
+    let required_headers = [
+        "nom adhérent",
+        "prénom adhérent",
+        "niveau ffessm plongée",
+        "niveau ffessm d'apnée",
+    ];
+    let columns: Vec<usize> = required_headers
+        .iter()
+        .map(|header| {
+            let header = normalized_value(header);
+            headers.iter().position(|value| value == &header)
+        })
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(|| {
+            AppError::BadRequest(format!(
+                "Spreadsheet is missing one or more required columns: {}",
+                required_headers.join(", ")
+            ))
+        })?;
+
+    let mut parsed = ParsedMemberWorkbook::default();
+    for row in range.rows().skip(1) {
+        let value_at = |column: usize| {
+            row.get(column)
+                .map(ToString::to_string)
+                .unwrap_or_default()
+                .trim()
+                .to_owned()
+        };
+        let last_name = value_at(columns[0]);
+        let first_name = value_at(columns[1]);
+        let diving_raw = value_at(columns[2]);
+        let apnea_raw = value_at(columns[3]);
+        if last_name.is_empty() && first_name.is_empty() {
+            continue;
+        }
+        if last_name.is_empty() || first_name.is_empty() {
+            parsed.skipped += 1;
+            continue;
+        }
+
+        let diving_level = canonical_diving_level(&diving_raw).map(str::to_owned);
+        let apnea_level = canonical_apnea_level(&apnea_raw).map(str::to_owned);
+        if !diving_raw.is_empty() && diving_level.is_none() {
+            parsed.unknown_diving_levels += 1;
+        }
+        if !apnea_raw.is_empty() && apnea_level.is_none() {
+            parsed.unknown_apnea_levels += 1;
+        }
+        parsed.members.push(ImportedMember {
+            full_name: format!("{first_name} {last_name}"),
+            diving_level,
+            apnea_level,
+        });
+    }
+    Ok(parsed)
+}
+
+pub async fn import_members(
+    State(s): State<AppState>,
+    mut multipart: Multipart,
+) -> Result<Json<MemberImportSummary>, AppError> {
+    let mut uploaded_file = None;
+    while let Some(field) = multipart
+        .next_field()
+        .await
+        .map_err(|error| AppError::BadRequest(format!("Invalid upload: {error}")))?
+    {
+        if field.name() != Some("file") {
+            continue;
+        }
+        if uploaded_file.is_some() {
+            return Err(AppError::BadRequest(
+                "Upload exactly one spreadsheet file".into(),
+            ));
+        }
+        let bytes = field
+            .bytes()
+            .await
+            .map_err(|error| AppError::BadRequest(format!("Cannot read uploaded file: {error}")))?;
+        if bytes.len() > MAX_MEMBER_IMPORT_BYTES {
+            return Err(AppError::BadRequest(
+                "Spreadsheet must be 10 MB or smaller".into(),
+            ));
+        }
+        uploaded_file = Some(bytes.to_vec());
+    }
+    let bytes = uploaded_file
+        .ok_or_else(|| AppError::BadRequest("Choose a spreadsheet file to import".into()))?;
+    let ParsedMemberWorkbook {
+        members,
+        skipped,
+        unknown_diving_levels,
+        unknown_apnea_levels,
+    } = parse_member_workbook(&bytes)?;
+
+    let mut tx = s.db.begin().await?;
+    let existing = sqlx::query_as::<_, ImportExistingMember>(
+        "SELECT id, full_name, diving_level, apnea_level FROM members",
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    let mut by_name = HashMap::new();
+    for member in existing {
+        by_name
+            .entry(normalized_member_name(&member.full_name))
+            .or_insert(member);
+    }
+
+    let mut summary = MemberImportSummary {
+        imported: 0,
+        duplicates: 0,
+        skipped,
+        updated: 0,
+        unknown_diving_levels,
+        unknown_apnea_levels,
+    };
+    for member in members {
+        let key = normalized_member_name(&member.full_name);
+        if let Some(existing) = by_name.get_mut(&key) {
+            summary.duplicates += 1;
+            let diving_level = if existing.diving_level.is_none() {
+                member.diving_level.as_deref()
+            } else {
+                None
+            };
+            let apnea_level = if existing.apnea_level.is_none() {
+                member.apnea_level.as_deref()
+            } else {
+                None
+            };
+            if diving_level.is_some() || apnea_level.is_some() {
+                sqlx::query(
+                    "UPDATE members SET \
+                        diving_level = COALESCE(diving_level, $2), \
+                        apnea_level = COALESCE(apnea_level, $3) \
+                     WHERE id = $1",
+                )
+                .bind(existing.id)
+                .bind(diving_level)
+                .bind(apnea_level)
+                .execute(&mut *tx)
+                .await?;
+                if let Some(level) = diving_level {
+                    existing.diving_level = Some(level.to_owned());
+                }
+                if let Some(level) = apnea_level {
+                    existing.apnea_level = Some(level.to_owned());
+                }
+                summary.updated += 1;
+            }
+        } else {
+            let inserted = sqlx::query_as::<_, ImportExistingMember>(
+                "INSERT INTO members(full_name, diving_level, apnea_level) \
+                 VALUES($1, $2, $3) \
+                 RETURNING id, full_name, diving_level, apnea_level",
+            )
+            .bind(&member.full_name)
+            .bind(&member.diving_level)
+            .bind(&member.apnea_level)
+            .fetch_one(&mut *tx)
+            .await?;
+            by_name.insert(key, inserted);
+            summary.imported += 1;
+        }
+    }
+    tx.commit().await?;
+    Ok(Json(summary))
+}
+
+pub async fn list_members(State(s):State<AppState>)->Result<Json<Vec<Member>>,AppError>{Ok(Json(sqlx::query_as::<_,Member>("SELECT id,full_name,diving_level,apnea_level,active,material,tiv_qualified,created_at FROM members ORDER BY full_name").fetch_all(&s.db).await?))}
+pub async fn create_member(State(s):State<AppState>,Json(i):Json<NewMember>)->Result<(StatusCode,Json<Member>),AppError>{
+    i.validate().map_err(|e|AppError::BadRequest(e.to_string()))?;
+    let diving_level=if i.diving_level.trim().is_empty(){None}else{Some(canonical_diving_level(&i.diving_level).ok_or_else(||AppError::BadRequest("Invalid diving_level".into()))?)};
+    let apnea_level=match i.apnea_level.as_deref().map(str::trim).filter(|v|!v.is_empty()){Some(v)=>Some(canonical_apnea_level(v).ok_or_else(||AppError::BadRequest("Invalid apnea_level".into()))?),None=>None};
+    let row=sqlx::query_as::<_,Member>("INSERT INTO members(full_name,diving_level,apnea_level,material,tiv_qualified) VALUES($1,$2,$3,$4,$5) RETURNING id,full_name,diving_level,apnea_level,active,material,tiv_qualified,created_at")
+        .bind(i.full_name.trim()).bind(diving_level).bind(apnea_level).bind(i.material).bind(i.tiv_qualified).fetch_one(&s.db).await?;
+    Ok((StatusCode::CREATED,Json(row)))
+}
 pub async fn update_member(
     State(s): State<AppState>,
     Path(id): Path<Uuid>,
@@ -758,28 +1041,35 @@ pub async fn update_member(
         }
         None => None,
     };
-    if let Some(level) = i.diving_level.as_deref() {
-        if !LEVELS.contains(&level) {
-            return Err(AppError::BadRequest("Invalid diving_level".into()));
-        }
-    }
+    let diving_level = match i.diving_level.as_deref() {
+        Some(level) if level.trim().is_empty() => Some(""),
+        Some(level) => Some(canonical_diving_level(level).ok_or_else(|| AppError::BadRequest("Invalid diving_level".into()))?),
+        None => None,
+    };
+    let apnea_level = match i.apnea_level.as_deref() {
+        Some(level) if level.trim().is_empty() => Some(""),
+        Some(level) => Some(canonical_apnea_level(level).ok_or_else(|| AppError::BadRequest("Invalid apnea_level".into()))?),
+        None => None,
+    };
 
     Ok(Json(
         sqlx::query_as::<_, Member>(
             "UPDATE members SET \
                 full_name   = COALESCE($1, full_name), \
-                diving_level = COALESCE($2, diving_level), \
+                diving_level = CASE WHEN $2 IS NULL THEN diving_level WHEN $2 = '' THEN NULL ELSE $2 END, \
                 active      = COALESCE($3, active), \
                 material = COALESCE($4, material), \
-                tiv_qualified = COALESCE($5, tiv_qualified) \
-             WHERE id=$6 \
-             RETURNING id, full_name, diving_level, active, material, tiv_qualified, created_at",
+                tiv_qualified = COALESCE($5, tiv_qualified), \
+                apnea_level = CASE WHEN $6 IS NULL THEN apnea_level WHEN $6 = '' THEN NULL ELSE $6 END \
+             WHERE id=$7 \
+             RETURNING id, full_name, diving_level, apnea_level, active, material, tiv_qualified, created_at",
         )
         .bind(name_clean)
-        .bind(i.diving_level.as_deref())
+        .bind(diving_level)
         .bind(i.active)
         .bind(i.material)
         .bind(i.tiv_qualified)
+        .bind(apnea_level)
         .bind(id)
         .fetch_optional(&s.db)
         .await?
@@ -1147,6 +1437,64 @@ mod tests {
     fn allowed_levels_are_fixed() {
         assert_eq!(LEVELS.len(), 12);
         assert!(!LEVELS.contains(&"N5"));
+    }
+
+    #[test]
+    fn member_spreadsheet_maps_supported_levels_and_leaves_unknown_levels_blank() {
+        let mut workbook = rust_xlsxwriter::Workbook::new();
+        let sheet = workbook.add_worksheet();
+        for (column, header) in [
+            "Nom adhérent",
+            "Prénom adhérent",
+            "Niveau FFESSM Plongée",
+            "Niveau FFESSM d'apnée",
+            "Autres qualifications de plongée/apnée",
+        ]
+        .iter()
+        .enumerate()
+        {
+            sheet.write_string(0, column as u16, *header).unwrap();
+        }
+        for (column, value) in [
+            "Dupont",
+            "Élodie",
+            "N2",
+            "Apnéiste (Indoor Freediver 1*)",
+            "ignored",
+        ]
+        .iter()
+        .enumerate()
+        {
+            sheet.write_string(1, column as u16, *value).unwrap();
+        }
+        for (column, value) in ["Martin", "Paul", "N5", "Unknown", "ignored"]
+            .iter()
+            .enumerate()
+        {
+            sheet.write_string(2, column as u16, *value).unwrap();
+        }
+
+        let bytes = workbook.save_to_buffer().unwrap();
+        let parsed = parse_member_workbook(&bytes).unwrap();
+        assert_eq!(parsed.members.len(), 2);
+        assert_eq!(parsed.members[0].full_name, "Élodie Dupont");
+        assert_eq!(parsed.members[0].diving_level.as_deref(), Some("N2"));
+        assert_eq!(
+            parsed.members[0].apnea_level.as_deref(),
+            Some("Apnéiste (Indoor Freediver 1*)")
+        );
+        assert_eq!(parsed.members[1].diving_level, None);
+        assert_eq!(parsed.members[1].apnea_level, None);
+        assert_eq!(parsed.unknown_diving_levels, 1);
+        assert_eq!(parsed.unknown_apnea_levels, 1);
+    }
+
+    #[test]
+    fn imported_member_names_normalize_case_and_whitespace() {
+        assert_eq!(
+            normalized_member_name("  Élodie   Dupont "),
+            normalized_member_name("elodie dupont")
+        );
     }
 
     #[test]
