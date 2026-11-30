@@ -37,16 +37,21 @@ Diving Club Manager brings these activities together in a single application, he
   - DIN
   - Étrier
 - Store sizes for BCDs and wetsuits.
-- Track equipment condition and lifecycle status:
-  - Ready, needs repair, in revision
-  - Reformed, stolen, sold, recovered (not borrowable)
+- Track equipment availability and physical condition:
+  - In stock, borrowed, or explicitly in revision
+  - Ready or needs repair
 - Configure per-category characteristics for cylinders, regulators and BCDs/stabs.
+- Select a club member as the owner of a member-owned cylinder.
 - Record dated TIV inspections and their post-inspection status.
 - Assign maintenance-responsible members and flag TIV-qualified members.
 - Mark members as part of the material team.
 - Inspect full item details and review its TIV and equipment event history.
-- Keep each recorded TIV outcome as part of the inspection history; record equipment-status changes with a required event comment.
-- View inventory totals by regulator, stab, cylinder and other equipment classes.
+- A NOK TIV marks equipment as needing repair; À réviser and À requalifier keep it out of stock until revision is completed.
+- Start and complete revisions through dedicated actions with required event comments; completion appends a TIV status-change entry and returns the item to stock without overwriting the original TIV finding.
+- Record physical-condition changes and revision transitions with explanations in equipment event history.
+- Organise equipment entry into basic details, category characteristics, identification and maintenance, and notes.
+- Show database error details in the interface to make failed operations easier to diagnose.
+- View per-category totals, stock, loans/revisions, repairs, and inspections awaiting review.
 - Filter inventory by category and size and sort it in either direction.
 
 ### 📦 Equipment loans
@@ -55,7 +60,7 @@ Diving Club Manager brings these activities together in a single application, he
 - Filter available checkout items by category while keeping selections across categories.
 - Check equipment out to club members.
 - Include multiple items in a single loan.
-- Record checkout and expected return dates.
+- Record checkout and expected return dates; due dates are date-only.
 - Track whether equipment is available or currently borrowed.
 - Keep a history of equipment movements and comments.
 
@@ -104,7 +109,7 @@ Deployment safeguards:
 
 The database schema is defined in `migrations/0001_initial.sql` and is intended for a **brand-new PostgreSQL database**. Recreate the database from scratch when testing schema changes; this project does not yet maintain upgrade migrations for an existing database.
 
-TIV records keep the shared date, status and comments in `equipment_tiv_inspections`. Regulator, cylinder and stab measurements are stored in their own one-to-one detail tables, while `latest_equipment_tiv` provides the current inspection status for inventory and availability checks.
+TIV inspections and later status changes are stored as dated entries in `equipment_tiv_inspections`; `entry_type` distinguishes inspection results from subsequent status changes. Regulator, cylinder and stab measurements are stored in their own one-to-one detail tables, while `latest_equipment_tiv` provides the current status for inventory and availability checks.
 
 ## 🚀 Getting started
 
@@ -236,6 +241,6 @@ The initial migration creates the three standard equipment families (`Bouteille`
 - `GET /api/categories/:id/attributes`
 - `PUT /api/categories/:id/attributes` (send an array of `{ field_key, label, field_type, options, required, position }`)
 
-Supported characteristic types are `text`, `number`, `date`, `boolean`, `select`, and `textarea`. Dated TIV inspections can be recorded for any equipment item and are stored as history, with date, comments, and a shared status (`OK`, `NOK`, or `À réviser`). Regulator inspections include pressure and hose/DS checks; bottle inspections include FFESSM and repair details; Stab inspections include the relevant function and condition checks. Inspection status can be changed later; equipment with a latest TIV status other than `OK` cannot be made available or checked out. Equipment without a TIV record retains the existing availability behavior. The item inspection view shows its characteristics, TIV moments, and event history. Member records include separate Material team and Qualified TIV technician flags.
+Supported characteristic types are `text`, `number`, `date`, `boolean`, `select`, and `textarea`. Dated TIV inspections can be recorded for any equipment item and are stored as history, with date, comments, and a shared status (`OK`, `NOK`, or `À réviser`). Regulator inspections include pressure and hose/DS checks; bottle inspections include FFESSM and repair details; Stab inspections include the relevant function and condition checks. A `NOK` result marks equipment as needing repair; `À réviser` and a bottle status of `À requalifier` block borrowing. Starting revision moves an item out of stock without changing its prior TIV record. Completing revision requires a comment, marks the condition ready, returns the item to stock, and appends a dated TIV status-change entry when a prior TIV result needs resolution. This preserves the original inspection and records the later status as a separate event. Equipment without a TIV record retains the existing availability behavior. The item inspection view shows its characteristics, TIV moments, and event history. Member records include separate Material team and Qualified TIV technician flags.
 
 The Excel backup includes material-team membership and the complete TIV inspection history.
