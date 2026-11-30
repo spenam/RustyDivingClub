@@ -54,11 +54,11 @@ pub async fn export_workbook(db: &PgPool) -> Result<Response, AppError> {
 
     let members = json_rows(db, r#"
         SELECT jsonb_build_array(id::text, full_name, diving_level,
-                                 active::text, created_at::text) AS data
+                                 active::text, tiv_qualified::text, created_at::text) AS data
         FROM members ORDER BY full_name, id
     "#).await?;
     add_sheet(&mut workbook, "Members",
-        &["member_id","full_name","diving_level","active","created_at"],
+        &["member_id","full_name","diving_level","active","tiv_qualified","created_at"],
         members)?;
 
     let categories = json_rows(db, r#"
@@ -68,10 +68,19 @@ pub async fn export_workbook(db: &PgPool) -> Result<Response, AppError> {
     add_sheet(&mut workbook, "Categories",
         &["category_id","name","description"], categories)?;
 
+    let category_fields = json_rows(db, r#"
+        SELECT jsonb_build_array(d.id::text, c.name, d.field_key, d.label,
+            d.field_type, d.options::text, d.required::text, d.position::text) AS data
+        FROM category_attribute_definitions d JOIN equipment_categories c ON c.id=d.category_id
+        ORDER BY c.name, d.position
+    "#).await?;
+    add_sheet(&mut workbook, "Category Fields",
+        &["field_id","category","field_key","label","field_type","options_json","required","position"], category_fields)?;
+
     let equipment = json_rows(db, r#"
         SELECT jsonb_build_array(e.id::text, e.qr_uuid::text, e.category_id::text,
             c.name, e.name, e.brand, e.regulator_connection, e.size,
-            e.description, e.serial_number, e.status, e.condition_status,
+            e.description, e.serial_number, e.attributes::text, e.responsible_member_id::text, e.characteristic_date::text, e.status, e.condition_status,
             e.created_at::text, e.updated_at::text, l.member_id::text,
             m.full_name, l.checked_out_at::text, l.due_at::text) AS data
         FROM equipment e
@@ -82,7 +91,7 @@ pub async fn export_workbook(db: &PgPool) -> Result<Response, AppError> {
     "#).await?;
     add_sheet(&mut workbook, "Equipment",
         &["equipment_id","qr_uuid","category_id","category_name","name","brand",
-          "regulator_connection","size","description","serial_number",
+          "regulator_connection","size","description","serial_number","attributes_json","responsible_member_id","characteristic_date",
           "borrowing_status","condition_status","created_at","updated_at",
           "current_member_id","current_member_name","current_checked_out_at",
           "current_due_at"], equipment)?;
@@ -115,7 +124,7 @@ pub async fn export_workbook(db: &PgPool) -> Result<Response, AppError> {
         &["field","value"],
         vec![
             vec!["format".into(), "Diving Club Manager workbook backup".into()],
-            vec!["format_version".into(), "2".into()],
+            vec!["format_version".into(), "3".into()],
             vec!["exported_at_utc".into(), exported_at],
             vec!["record_ids".into(), "UUIDs are stable identifiers; keep them unchanged for future import".into()],
             vec!["import_policy".into(), "Future imports should be validated and previewed before applying; this workbook is not a direct database restore file".into()],
