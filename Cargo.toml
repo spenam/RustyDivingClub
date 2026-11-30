@@ -5,7 +5,8 @@ edition = "2021"
 rust-version = "1.80"
 
 [dependencies]
-axum = { version = "0.7", features = ["macros"] }
+axum = { version = "0.7", features = ["macros", "multipart"] }
+calamine = "0.39"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -20,6 +21,7 @@ anyhow = "1"
 dotenvy = "0.15"
 validator = { version = "0.19", features = ["derive"] }
 rust_xlsxwriter = "0.90"
+unicode-normalization = "0.1"
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

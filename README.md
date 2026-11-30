@@ -23,11 +23,13 @@ Diving Club Manager brings these activities together in a single application, he
 ### 👥 Member management
 - Keep track of members by their real names.
 - Store diving qualifications without collecting email addresses or phone numbers.
-- Record diving qualifications and certification levels.
+- Record diving and apnea qualifications and certification levels.
 - Support qualification levels:
   - N1, PN1, N2, PN2
   - N3, PN3, N4, PN4
   - E1, E2, E3, E4
+- Import `.xlsx`, `.xls`, `.xlsb` or `.ods` member spreadsheets with the headers `Nom adhérent`, `Prénom adhérent`, `Niveau FFESSM Plongée` and `Niveau FFESSM d'apnée`. The extra-qualifications column is ignored. Duplicate names are kept as one member, existing qualification values are preserved, and only recognized diving/apnea levels are imported.
+- Store apnea levels: Débutant, Apnéiste (Indoor Freediver 1*), Apnéiste en eau libre (Outdoor Freediver 1*), Apnéiste confirmé (Indoor Freediver 2*), MEF1, MEF2, and IE2.
 
 ### 🧰 Equipment management
 - Organise equipment into categories.
@@ -66,6 +68,7 @@ Diving Club Manager brings these activities together in a single application, he
 
 ### 📊 Excel export
 - Export equipment information to Excel.
+- Include member apnea levels in the backup workbook.
 - Make inventory information easier to review and share.
 
 ### ⚙️ Continuous Integration

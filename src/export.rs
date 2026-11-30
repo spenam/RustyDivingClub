@@ -53,12 +53,12 @@ pub async fn export_workbook(db: &PgPool) -> Result<Response, AppError> {
     let mut workbook = Workbook::new();
 
     let members = json_rows(db, r#"
-        SELECT jsonb_build_array(id::text, full_name, diving_level,
+        SELECT jsonb_build_array(id::text, full_name, diving_level, apnea_level,
                                  active::text, material::text, tiv_qualified::text, created_at::text) AS data
         FROM members ORDER BY full_name, id
     "#).await?;
     add_sheet(&mut workbook, "Members",
-        &["member_id","full_name","diving_level","active","material","tiv_qualified","created_at"],
+        &["member_id","full_name","diving_level","apnea_level","active","material","tiv_qualified","created_at"],
         members)?;
 
     let categories = json_rows(db, r#"
@@ -152,7 +152,7 @@ pub async fn export_workbook(db: &PgPool) -> Result<Response, AppError> {
         &["field","value"],
         vec![
             vec!["format".into(), "Diving Club Manager workbook backup".into()],
-            vec!["format_version".into(), "5".into()],
+            vec!["format_version".into(), "6".into()],
             vec!["exported_at_utc".into(), exported_at],
             vec!["record_ids".into(), "UUIDs are stable identifiers; keep them unchanged for future import".into()],
             vec!["import_policy".into(), "Future imports should be validated and previewed before applying; this workbook is not a direct database restore file".into()],
