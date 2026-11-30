@@ -1,0 +1,15 @@
+:80 {
+    @club path /rusty-diving-club /rusty-diving-club/*
+
+    handle @club {
+        uri strip_prefix /rusty-diving-club
+        basic_auth {
+            {$CADDY_AUTH_USER} {$CADDY_AUTH_HASH}
+        }
+        reverse_proxy app:8080
+    }
+
+    handle {
+        respond "Not found" 404
+    }
+}

@@ -1,0 +1,62 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: rustydivingclub
+      POSTGRES_USER: club
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U club -d rustydivingclub"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [backend]
+
+  app:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://club:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/rustydivingclub
+      HOST: 0.0.0.0
+      PORT: 8080
+      RUST_LOG: warn
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [backend]
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      CADDY_AUTH_USER: ${CADDY_AUTH_USER:?Run setup-windows.ps1 first}
+      CADDY_AUTH_HASH: ${CADDY_AUTH_HASH:?Run setup-windows.ps1 first}
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    ports:
+      - "127.0.0.1:8081:80"
+    depends_on: [app]
+    networks: [backend]
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    profiles: [tunnel]
+    command: tunnel --no-autoupdate run --token ${CF_TUNNEL_TOKEN:-}
+    depends_on: [caddy]
+    networks: [backend]
+
+networks:
+  backend:
+
+volumes:
+  postgres_data:
+  caddy_data:
+  caddy_config:
