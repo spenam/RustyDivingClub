@@ -12,6 +12,7 @@ CREATE TABLE members (
     full_name    TEXT NOT NULL,
     active       BOOLEAN NOT NULL DEFAULT TRUE,
     diving_level TEXT,
+    tiv_qualified BOOLEAN NOT NULL DEFAULT FALSE,
     created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT members_diving_level_check
         CHECK (diving_level IS NULL OR diving_level IN (
@@ -43,12 +44,15 @@ CREATE TABLE equipment (
     size                  TEXT,
     description           TEXT,
     serial_number         TEXT UNIQUE,
+    attributes            JSONB NOT NULL DEFAULT '{}'::jsonb,
+    responsible_member_id UUID REFERENCES members(id) ON DELETE SET NULL,
+    characteristic_date   DATE,
     status                TEXT NOT NULL DEFAULT 'available'
         CONSTRAINT equipment_status_check
-        CHECK (status IN ('available', 'checked_out')),
+        CHECK (status IN ('available', 'checked_out', 'in_revision', 'reformed', 'stolen', 'sold', 'recovered')),
     condition_status      TEXT NOT NULL DEFAULT 'ready'
         CONSTRAINT equipment_condition_status_check
-        CHECK (condition_status IN ('ready', 'needs_repair')),
+        CHECK (condition_status IN ('ready', 'needs_repair', 'in_revision')),
     created_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at            TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -106,3 +110,89 @@ CREATE TABLE equipment_events (
 
 CREATE INDEX equipment_events_item_time_idx
     ON equipment_events(equipment_id, occurred_at DESC);
+
+
+-- Configurable category-specific characteristics (the definition is editable by club admins).
+CREATE TABLE category_attribute_definitions (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    category_id UUID NOT NULL REFERENCES equipment_categories(id) ON DELETE CASCADE,
+    field_key TEXT NOT NULL,
+    label TEXT NOT NULL,
+    field_type TEXT NOT NULL DEFAULT 'text' CHECK (field_type IN ('text','number','date','boolean','select','textarea')),
+    options JSONB NOT NULL DEFAULT '[]'::jsonb,
+    required BOOLEAN NOT NULL DEFAULT FALSE,
+    position INTEGER NOT NULL DEFAULT 0,
+    UNIQUE(category_id, field_key)
+);
+CREATE INDEX category_attribute_definitions_order_idx ON category_attribute_definitions(category_id, position);
+
+
+-- Common equipment families and editable default characteristic sets.
+INSERT INTO equipment_categories(name, description) VALUES
+ ('Bouteille','Scuba cylinders and TIV follow-up'),
+ ('Détendeur','Regulators and associated instruments'),
+ ('Stab','Buoyancy compensators')
+ON CONFLICT(name) DO NOTHING;
+
+INSERT INTO category_attribute_definitions(category_id,field_key,label,field_type,options,required,position)
+SELECT c.id,v.key,v.label,v.kind,v.options::jsonb,v.required,v.pos
+FROM equipment_categories c
+CROSS JOIN (VALUES
+ ('Bouteille','owner','Propriétaire','select','["Club","Membre"]',false,1),
+ ('Bouteille','permanently_at_club','Toujours au club','boolean','[]',false,2),
+ ('Bouteille','licence_number','Numéro de licence','text','[]',false,3),
+ ('Bouteille','manufacturer','Fabricant','text','[]',false,4),
+ ('Bouteille','brand','Marque','text','[]',false,5),
+ ('Bouteille','block_serial','Numéro de série du bloc','text','[]',false,6),
+ ('Bouteille','service_pressure_bar','Pression de service (bar)','number','[]',false,7),
+ ('Bouteille','test_pressure_bar','Pression d’épreuve (bar)','number','[]',false,8),
+ ('Bouteille','capacity_l','Volume (L)','number','[]',false,9),
+ ('Bouteille','block_type','Type de bloc','select','["Aluminium","Acier"]',false,10),
+ ('Bouteille','gas','Gaz','select','["Air","Nitrox","Oxygène pur"]',false,11),
+ ('Bouteille','nitrox_percent','Pourcentage Nitrox (%)','number','[]',false,12),
+ ('Bouteille','valve_brand','Marque robinetterie','text','[]',false,13),
+ ('Bouteille','valve_type','Type robinetterie','select','["Mono sortie","Double sortie"]',false,14),
+ ('Bouteille','valve_serial','Numéro de série robinetterie','text','[]',false,15),
+ ('Bouteille','first_test_date','Date première épreuve','date','[]',false,16),
+ ('Bouteille','last_test_date','Date dernière épreuve','date','[]',false,17),
+ ('Bouteille','cylinder_color','Couleur','select','["Gris","Noir","Jaune","Blanc","Autre"]',false,18),
+ ('Bouteille','other_color','Préciser autre couleur','text','[]',false,19),
+ ('Bouteille','manufacture_date','Date de fabrication','date','[]',false,20),
+ ('Bouteille','reformed','Réformée','boolean','[]',false,21),
+ ('Bouteille','stolen','Volée','boolean','[]',false,22),
+ ('Bouteille','ffessm_database_ok','Présente dans la base FFESSM','boolean','[]',false,23),
+ ('Bouteille','tiv_technician','Nom du technicien TIV','text','[]',false,24),
+ ('Bouteille','post_tiv_status','État après TIV','select','["OK","À requalifier"]',false,25),
+ ('Bouteille','external_repairs','Réparations extérieures','textarea','[]',false,26),
+ ('Bouteille','internal_repairs','Réparations intérieures','textarea','[]',false,27),
+ ('Bouteille','tiv_date','Date TIV','date','[]',false,28),
+ ('Bouteille','avis_220921','Avis 22/09/21','text','[]',false,29),
+ ('Bouteille','val_mp_bar','Val. MP (bar)','number','[]',false,30),
+ ('Bouteille','pool_test','Test piscine','boolean','[]',false,31),
+ ('Bouteille','pool_test_date','Date test piscine','date','[]',false,32),
+ ('Détendeur','club_number','Numéro club','text','[]',false,1),
+ ('Détendeur','manufacturer','Fabricant','text','[]',false,2),
+ ('Détendeur','connection','Connexion','select','["DIN","INT"]',false,3),
+ ('Détendeur','pressure_bar','P (bar)','number','[]',false,4),
+ ('Détendeur','model','Modèle','text','[]',false,5),
+ ('Détendeur','octopus_brand','Marque octopus','text','[]',false,6),
+ ('Détendeur','gauge_brand','Marque manomètre','text','[]',false,7),
+ ('Détendeur','serial_number','Numéro de série','text','[]',false,8),
+ ('Détendeur','purchase_date','Date d’achat','date','[]',false,9),
+ ('Détendeur','external_revision_date','Date révision externe','date','[]',false,10),
+ ('Détendeur','open_water_safe','Sécurisé pour plongée eau libre','boolean','[]',false,11),
+ ('Détendeur','comments','Commentaires','textarea','[]',false,12),
+ ('Stab','club_number','Numéro club','text','[]',false,1),
+ ('Stab','manufacturer','Fabricant','text','[]',false,2),
+ ('Stab','review_date','Date de révision','date','[]',false,3),
+ ('Stab','octo_hook','Crochet octopus présent','boolean','[]',false,4),
+ ('Stab','functional_dumps','Purges fonctionnelles','boolean','[]',false,5),
+ ('Stab','fen_stop_functional','FEN STOP fonctionnel','boolean','[]',false,6),
+ ('Stab','marking_ok','Marquage OK','boolean','[]',false,7),
+ ('Stab','general_condition','État général','select','["Usée","Moyenne","Bonne","Neuve"]',false,8),
+ ('Stab','holds_pressure_30min','Tient la pression 30 min','boolean','[]',false,9),
+ ('Stab','open_water_safe','Sécurisée pour plongée eau libre','boolean','[]',false,10),
+ ('Stab','comments','Commentaires','textarea','[]',false,11)
+) AS v(category_name,key,label,kind,options,required,pos)
+WHERE c.name=v.category_name
+ON CONFLICT(category_id,field_key) DO NOTHING;
